@@ -43,7 +43,7 @@ defmodule ListenListWeb do
         layouts: [html: ListenListWeb.Layouts]
 
       import Plug.Conn
-      import ListenListWeb.Gettext
+      use Gettext, backend: ListenListWeb.Gettext
 
       unquote(verified_routes())
     end
@@ -86,7 +86,7 @@ defmodule ListenListWeb do
       import Phoenix.HTML
       # Core UI components and translation
       import ListenListWeb.CoreComponents
-      import ListenListWeb.Gettext
+      use Gettext, backend: ListenListWeb.Gettext
 
       # Shortcut for generating JS commands
       alias Phoenix.LiveView.JS

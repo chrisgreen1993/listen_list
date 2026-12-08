@@ -17,7 +17,7 @@ defmodule ListenListWeb.CoreComponents do
   use Phoenix.Component
 
   alias Phoenix.LiveView.JS
-  import ListenListWeb.Gettext
+  use Gettext, backend: ListenListWeb.Gettext
 
   @doc """
   Renders a modal.
