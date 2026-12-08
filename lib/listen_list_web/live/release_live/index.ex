@@ -46,7 +46,10 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
     case releases do
       [] ->
-        assign(socket, end_of_releases?: at == -1, start_of_releases?: at_start?)
+        socket
+        # Ensure the stream exists so the template can render an empty list
+        |> stream(:releases, [], reset: reset_stream)
+        |> assign(end_of_releases?: at == -1, start_of_releases?: at_start?)
 
       [_ | _] = releases ->
         socket

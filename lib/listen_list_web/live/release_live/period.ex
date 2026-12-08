@@ -51,7 +51,10 @@ defmodule ListenListWeb.ReleaseLive.Period do
 
     case releases do
       [] ->
-        assign(socket, end_of_releases?: at == -1)
+        socket
+        # Ensure the stream exists so the template can render an empty list
+        |> stream(:releases, [])
+        |> assign(end_of_releases?: at == -1)
 
       [_ | _] = releases ->
         socket
