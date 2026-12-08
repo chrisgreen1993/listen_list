@@ -4,7 +4,7 @@
 #
 
 app = 'listen-list'
-primary_region = 'hkg'
+primary_region = 'sin'
 kill_signal = 'SIGTERM'
 
 [build]
