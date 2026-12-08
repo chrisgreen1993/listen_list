@@ -15,7 +15,7 @@ defmodule ListenList.Reddit.API do
   @subreddit_search_endpoint "https://oauth.reddit.com/r/indieheads/search"
 
   @default_api_options [
-    q: "self:no" <> Post.new_release_identifier(),
+    q: "self:no " <> Post.new_release_identifier(),
     restrict_sr: "on",
     sort: "new",
     limit: 100,
