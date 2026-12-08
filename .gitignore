@@ -37,3 +37,6 @@ npm-debug.log
 
 # Ignore .env files
 .env.dev
+
+# macOS metadata files
+.DS_Store
