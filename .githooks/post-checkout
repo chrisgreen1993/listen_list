@@ -1,0 +1,38 @@
+#!/bin/sh
+# `git worktree add` creates a clean checkout, so local files that are
+# gitignored (like .env.dev) never make it into a new worktree. Copy the ones
+# listed in .worktreeinclude over from the main checkout instead.
+#
+# Enable once per clone: git config core.hooksPath .githooks
+# (mix setup does this for you).
+
+# $3 is 1 for a branch checkout (worktree add, clone, switch) and 0 for a file
+# checkout. Only branch checkouts can land in a worktree that needs seeding.
+[ "$3" = "1" ] || exit 0
+
+[ -f .worktreeinclude ] || exit 0
+
+# The main checkout is the first record; this holds when the hook runs inside a
+# worktree too. Resolve both paths so symlinks (/private on macOS) don't make
+# the same directory look different.
+here=$(cd . && pwd -P) || exit 0
+main=$(git -c core.quotePath=false worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -n 1)
+[ -n "$main" ] || exit 0
+main=$(cd "$main" 2>/dev/null && pwd -P) || exit 0
+[ "$here" != "$main" ] || exit 0
+
+while IFS= read -r file || [ -n "$file" ]; do
+  # Skip blank lines and comments in .worktreeinclude.
+  case "$file" in '' | '#'*) continue ;; esac
+  [ -e "$main/$file" ] || continue
+  [ -e "$here/$file" ] && continue
+  mkdir -p "$here/$(dirname "$file")" 2>/dev/null
+  if cp -p "$main/$file" "$here/$file" 2>/dev/null; then
+    echo "worktree: copied $file from the main checkout" >&2
+  else
+    echo "worktree: could not copy $file from the main checkout" >&2
+  fi
+done < .worktreeinclude
+
+# Never get in the way of the checkout that ran us.
+exit 0

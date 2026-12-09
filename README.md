@@ -49,6 +49,23 @@ mix import_releases_from_api
 mix import_releases_from_file [filepath]
 ```
 
+### Worktrees
+
+`git worktree add` gives you a clean checkout, so gitignored local files such as
+`.env.dev` are missing in a new worktree and `direnv` fails on `source .env.dev`.
+
+The repo ships a `post-checkout` hook that copies those files from your main
+checkout into a worktree as it is created. Enable it once per clone (this is
+part of `mix setup`, and applies to every worktree of the clone):
+
+```
+git config core.hooksPath .githooks
+```
+
+Add any other local files you want carried over to `.worktreeinclude` (one path
+per line, relative to the repo root). Files that already exist in the worktree
+are left alone.
+
 ### Manual
 
 Follow [this guide](https://hexdocs.pm/phoenix/installation.html) to install dependencies

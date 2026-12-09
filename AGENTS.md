@@ -15,7 +15,7 @@ Listen List is an Elixir/Phoenix app for discovering music from r/indieheads. It
 
 ## Local workflow
 
-1. Set up Elixir and PostgreSQL (or use `devbox shell`); copy `.env.template` to `.env.dev` and source it as described in `README.md`. Do not commit local env files or credentials.
+1. Set up Elixir and PostgreSQL (or use `devbox shell`); copy `.env.template` to `.env.dev` and source it as described in `README.md`. Do not commit local env files or credentials. `mix setup` sets `core.hooksPath` to `.githooks`, whose `post-checkout` hook copies the files in `.worktreeinclude` (currently `.env.dev`) into new worktrees; run `git worktree add` as usual and the worktree is ready to source.
 2. Run `mix setup` to fetch dependencies, set up the database, and build assets. Run `mix phx.server` to start the app.
 3. Run `mix test` for tests (this alias creates/migrates the test database). PostgreSQL must be available; the test config expects `postgres`/`postgres` on localhost. For a focused run, use `mix test path/to/test.exs`.
 4. Before finishing changes, run `mix format --check-formatted`, `mix compile --warnings-as-errors`, and `mix test` where the environment permits. CI runs these checks in `.github/workflows/test.yml`.
