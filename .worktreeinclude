@@ -1,0 +1,3 @@
+# Local, gitignored files that new worktrees should get from the main checkout.
+# One path per line, relative to the repo root; copied by .githooks/post-checkout.
+.env.dev
