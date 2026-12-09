@@ -1,59 +1,6 @@
 {
   "lockfile_version": "1",
   "packages": {
-    "darwin.apple_sdk.frameworks.CoreServices": {
-      "resolved": "github:NixOS/nixpkgs/fe51d34885f7b5e3e7b59572796e1bcb427eccb1?narHash=sha256-qmmFCrfBwSHoWw7cVK4Aj%2Bfns%2Bc54EBP8cGqp%2FyK410%3D#darwin.apple_sdk.frameworks.CoreServices",
-      "source": "nixpkg"
-    },
-    "elixir@latest": {
-      "last_modified": "2024-05-23T08:10:22Z",
-      "plugin_version": "0.0.1",
-      "resolved": "github:NixOS/nixpkgs/3305b2b25e4ae4baee872346eae133cf6f611783#elixir",
-      "source": "devbox-search",
-      "version": "1.16.3",
-      "systems": {
-        "aarch64-darwin": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/jw1pxbqg9v4948ydqj37rrwnl9nxikyi-elixir-1.16.3",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/jw1pxbqg9v4948ydqj37rrwnl9nxikyi-elixir-1.16.3"
-        },
-        "aarch64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/wdychbp1lrh20yrcnljlh3g30sqb7s81-elixir-1.16.3",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/wdychbp1lrh20yrcnljlh3g30sqb7s81-elixir-1.16.3"
-        },
-        "x86_64-darwin": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/yz7j0l8dx6yp0mcr51kc0wwbq3fzbbq6-elixir-1.16.3",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/yz7j0l8dx6yp0mcr51kc0wwbq3fzbbq6-elixir-1.16.3"
-        },
-        "x86_64-linux": {
-          "outputs": [
-            {
-              "name": "out",
-              "path": "/nix/store/vah2w1gcg20qkrr4j3b2v4xjxnrv496s-elixir-1.16.3",
-              "default": true
-            }
-          ],
-          "store_path": "/nix/store/vah2w1gcg20qkrr4j3b2v4xjxnrv496s-elixir-1.16.3"
-        }
-      }
-    },
     "github:NixOS/nixpkgs/nixpkgs-unstable": {
       "last_modified": "2025-05-22T23:55:03Z",
       "resolved": "github:NixOS/nixpkgs/fe51d34885f7b5e3e7b59572796e1bcb427eccb1?lastModified=1747958103&narHash=sha256-qmmFCrfBwSHoWw7cVK4Aj%2Bfns%2Bc54EBP8cGqp%2FyK410%3D"
@@ -86,10 +33,14 @@
         }
       }
     },
-    "postgresql@latest": {
-      "last_modified": "2024-05-30T23:48:18Z",
+    "nixpkgs#beam28Packages.elixir_1_20": {
+      "last_modified": "1980-01-01T00:00:00Z",
+      "resolved": "tarball+https://releases.nixos.org/nixpkgs/nixpkgs-27.05pre1136551.81aaf405385a/nixexprs.tar.zst?lastModified=315532800&narHash=sha256-%2B2kT6bjR0z5bCswO6UMaAQu2JEJRCdq3rh2vPLXcG0g%3D#beam28Packages.elixir_1_20"
+    },
+    "postgresql@15": {
+      "last_modified": "2024-08-14T02:42:29Z",
       "plugin_version": "0.0.2",
-      "resolved": "github:NixOS/nixpkgs/6132b0f6e344ce2fe34fc051b72fb46e34f668e0#postgresql",
+      "resolved": "github:NixOS/nixpkgs/daf7bb95821b789db24fc1ac21f613db0c1bf2cb#postgresql",
       "source": "devbox-search",
       "version": "15.7",
       "systems": {
@@ -97,101 +48,101 @@
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/m29niq99rcvrm320ry4mwmcwppqxx00r-postgresql-15.7",
+              "path": "/nix/store/j063gkab0kj312p0r5wlwh8hhs3ivmmv-postgresql-15.7",
               "default": true
             },
             {
               "name": "man",
-              "path": "/nix/store/rgc065pnwami7m7l88md33mg7y25rbx9-postgresql-15.7-man",
+              "path": "/nix/store/83zyb6qnvn85ilfb4g03yr8zjnc4kw5c-postgresql-15.7-man",
               "default": true
             },
             {
               "name": "doc",
-              "path": "/nix/store/yngqpn9iw1piif3wz3yvd3faw03r6jlg-postgresql-15.7-doc"
+              "path": "/nix/store/w98l40gkbw15cxjajs9wr9aaz1zqq8pv-postgresql-15.7-doc"
             },
             {
               "name": "lib",
-              "path": "/nix/store/kcmpv21v5w40lbcmiw9yr6yns16djavy-postgresql-15.7-lib"
+              "path": "/nix/store/2lqmjj3nwingqsajwgwym4jjl1plqrxd-postgresql-15.7-lib"
             }
           ],
-          "store_path": "/nix/store/m29niq99rcvrm320ry4mwmcwppqxx00r-postgresql-15.7"
+          "store_path": "/nix/store/j063gkab0kj312p0r5wlwh8hhs3ivmmv-postgresql-15.7"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/dak013fyb7q7a5zp4k8f8id2icd1nb4j-postgresql-15.7",
+              "path": "/nix/store/bm08f8k2gyndfq1mszvdm07jnmwr6nlf-postgresql-15.7",
               "default": true
             },
             {
               "name": "man",
-              "path": "/nix/store/307zkn7b2pqfr7fbvrw48r8acdi490by-postgresql-15.7-man",
+              "path": "/nix/store/yd6qvs38zm55271230hfn4j0rd4029ca-postgresql-15.7-man",
               "default": true
             },
             {
+              "name": "debug",
+              "path": "/nix/store/m8kdahlx418v1x8pvbjja5zbl8ix4hff-postgresql-15.7-debug"
+            },
+            {
               "name": "doc",
-              "path": "/nix/store/wdf2nkg1h9z01yl9wyi9mhyg9fg2ynq2-postgresql-15.7-doc"
+              "path": "/nix/store/nw2ng4sh1vzih1rrfzlivd2c7ifh9zm2-postgresql-15.7-doc"
             },
             {
               "name": "lib",
-              "path": "/nix/store/n44yy72rl2p55siz4h2f6csi6n5ki76a-postgresql-15.7-lib"
-            },
-            {
-              "name": "debug",
-              "path": "/nix/store/7zb7d8akwd3g88004v7rvl86b5r5j890-postgresql-15.7-debug"
+              "path": "/nix/store/fvs07mhcygpwy41jhw34kq7ghlcnv4nf-postgresql-15.7-lib"
             }
           ],
-          "store_path": "/nix/store/dak013fyb7q7a5zp4k8f8id2icd1nb4j-postgresql-15.7"
+          "store_path": "/nix/store/bm08f8k2gyndfq1mszvdm07jnmwr6nlf-postgresql-15.7"
         },
         "x86_64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/ds495dsz1k14yyzmph7pxf37xjiqhnpk-postgresql-15.7",
+              "path": "/nix/store/q4h9xjc0804xkcb0l7kxmp8rbqadlpg9-postgresql-15.7",
               "default": true
             },
             {
               "name": "man",
-              "path": "/nix/store/fw4snkvhwysx7vf3y92v9hqv8xwr54ja-postgresql-15.7-man",
+              "path": "/nix/store/22xrk7r5c4bh12wnmh4xssd1xk06b96l-postgresql-15.7-man",
               "default": true
             },
             {
               "name": "doc",
-              "path": "/nix/store/crrsp69hb9nwfn6qs30wddgm2lxa9l7n-postgresql-15.7-doc"
+              "path": "/nix/store/4ynkh5cclgi0jcg42868z764irl32dx3-postgresql-15.7-doc"
             },
             {
               "name": "lib",
-              "path": "/nix/store/z6wvd87iajac13vhdm1c0b4855aphzwy-postgresql-15.7-lib"
+              "path": "/nix/store/4bqzgkyvzc7c7i955raibmaqabffsi4y-postgresql-15.7-lib"
             }
           ],
-          "store_path": "/nix/store/ds495dsz1k14yyzmph7pxf37xjiqhnpk-postgresql-15.7"
+          "store_path": "/nix/store/q4h9xjc0804xkcb0l7kxmp8rbqadlpg9-postgresql-15.7"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/07s64wxjzk6z1glwxvl3yq81vdn42k40-postgresql-15.7",
+              "path": "/nix/store/8gr5ybhmdkafii5idcg57p66nk1qd6sf-postgresql-15.7",
               "default": true
             },
             {
               "name": "man",
-              "path": "/nix/store/y2i038ql442nn3iqhx4lxsala5fkqpf4-postgresql-15.7-man",
+              "path": "/nix/store/0j6lskwq3imd8gdwy5rz9sjmn3c41qbc-postgresql-15.7-man",
               "default": true
             },
             {
               "name": "debug",
-              "path": "/nix/store/0wyfjxk51chyzvvzv06aklxdcgdi0256-postgresql-15.7-debug"
+              "path": "/nix/store/xw1fhj72fzrlkvapaf1spx19ixqm7394-postgresql-15.7-debug"
             },
             {
               "name": "doc",
-              "path": "/nix/store/aydd0lh52si89mxm9rz5xzv3zs6gx8bl-postgresql-15.7-doc"
+              "path": "/nix/store/01snq9n6ka7zkb4dp7k639mbb5p0v5qi-postgresql-15.7-doc"
             },
             {
               "name": "lib",
-              "path": "/nix/store/xb4h083j02mr2ix7pgj7iawxh2hk100l-postgresql-15.7-lib"
+              "path": "/nix/store/9xj29q1wf5wazv63hn5dxlwsp8k3h5lc-postgresql-15.7-lib"
             }
           ],
-          "store_path": "/nix/store/07s64wxjzk6z1glwxvl3yq81vdn42k40-postgresql-15.7"
+          "store_path": "/nix/store/8gr5ybhmdkafii5idcg57p66nk1qd6sf-postgresql-15.7"
         }
       }
     }
