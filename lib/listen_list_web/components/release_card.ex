@@ -21,11 +21,11 @@ defmodule ListenListWeb.Components.ReleaseCard do
           <div class="relative w-full aspect-square bg-gray-300"></div>
         <% end %>
         <div class="px-6 py-4 flex-grow">
-          <h2 class="font-bold text-xl mb-2 line-clamp-2"><%= @release.album %></h2>
-          <p class="text-gray-700 text-base line-clamp-2"><%= @release.artist %></p>
+          <h2 class="font-bold text-xl mb-2 line-clamp-2">{@release.album}</h2>
+          <p class="text-gray-700 text-base line-clamp-2">{@release.artist}</p>
         </div>
         <p class="px-6 py-4 text-sm text-gray-600">
-          <%= Calendar.strftime(@release.post_created_at, "%a, %B %d %Y") %>
+          {Calendar.strftime(@release.post_created_at, "%a, %B %d %Y")}
         </p>
       </.link>
     </div>

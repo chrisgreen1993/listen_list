@@ -11,7 +11,7 @@ defmodule ListenListWeb.Components.PeriodHeader do
     ~H"""
     <div class="flex justify-between align-baseline flex-col sm:flex-row py-8">
       <h2 id={@period_end_date} class="font-bold text-xl md:text-3xl">
-        <%= humanize_releases_period_date(@period_start_date, @period_end_date, @period) %>
+        {humanize_releases_period_date(@period_start_date, @period_end_date, @period)}
       </h2>
       <%= if @view_all_link? do %>
         <% period_path =

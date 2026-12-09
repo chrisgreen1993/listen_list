@@ -33,8 +33,8 @@ jobs:
     strategy:
       # Same versions as in Dockerfile
       matrix:
-        otp: ['26.2.2']
-        elixir: ['1.15.7']
+        otp: ['28.5.0.9']
+        elixir: ['1.20.5']
     steps:
     # Step: Setup Elixir + Erlang image as the base.
     - name: Set up Elixir
@@ -44,11 +44,11 @@ jobs:
         elixir-version: ${{matrix.elixir}}
 
     - name: Checkout code
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
 
     - name: Cache deps
       id: cache-deps
-      uses: actions/cache@v3
+      uses: actions/cache@v6
       env:
         cache-name: cache-elixir-deps
       with:
@@ -62,7 +62,7 @@ jobs:
     # project's downloaded deps every run.
     - name: Cache compiled build
       id: cache-build
-      uses: actions/cache@v3
+      uses: actions/cache@v6
       env:
         cache-name: cache-compiled-build
       with:
