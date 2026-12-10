@@ -64,31 +64,52 @@ defmodule ListenList.Releases do
 
   # Group releases by period (week, month, year) and return the top releases within that period
   # as well as a start and end date.
+  #
+  # `:scan_windows` lets a caller look past stretches where a period does not
+  # qualify (fewer than `:min_per_period` releases): the scan walks that many
+  # extra windows back before giving up. The feed uses it so a quiet month does
+  # not end the list while older releases exist; other callers (e.g. the weekly
+  # email) keep the strict behaviour with the default of 0.
   def list_top_releases_grouped_by_period(start_date, period, opts) do
-    defaults = [min_per_period: 4]
+    defaults = [min_per_period: 4, scan_windows: 0]
 
-    [min_per_period: min_per_period, max_per_period: max_per_period, max_periods: max_periods] =
-      Keyword.merge(defaults, opts)
+    [
+      min_per_period: min_per_period,
+      max_per_period: max_per_period,
+      max_periods: max_periods,
+      scan_windows: scan_windows
+    ] = Keyword.merge(defaults, opts)
 
     if min_per_period > max_per_period do
       raise ArgumentError, "min_per_period must not be greater than max_per_period"
     end
 
-    Time.past_intervals_for_period(start_date, period, max_periods)
-    |> Enum.map(fn %{start_date: start_date, end_date: end_date} ->
+    start_date
+    |> Time.past_intervals_for_period(period, max_periods * (scan_windows + 1))
+    |> Enum.reduce_while([], fn %{start_date: start_date, end_date: end_date}, periods ->
       releases = list_releases_for_period(start_date, end_date, max_per_period)
 
-      %{
-        period_type: period,
-        period_start: DateTime.to_date(start_date),
-        period_end: DateTime.to_date(end_date),
-        releases: releases
-      }
+      if length(releases) >= min_per_period do
+        periods = [
+          %{
+            period_type: period,
+            period_start: DateTime.to_date(start_date),
+            period_end: DateTime.to_date(end_date),
+            releases: releases
+          }
+          | periods
+        ]
+
+        if length(periods) >= max_periods do
+          {:halt, periods}
+        else
+          {:cont, periods}
+        end
+      else
+        {:cont, periods}
+      end
     end)
-    |> Enum.filter(fn %{releases: releases} ->
-      # only return periods with enough releases
-      length(releases) >= min_per_period
-    end)
+    |> Enum.reverse()
   end
 
   @doc """

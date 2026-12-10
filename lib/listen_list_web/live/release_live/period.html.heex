@@ -27,7 +27,17 @@
     />
   </div>
 
-  <div data-role="bottom-sentinel" class="h-px"></div>
+  <div :if={@end_of_releases?} class="py-10 text-center text-sm text-gray-500">
+    That's everything we have for this period.
+  </div>
+  <div :if={!@end_of_releases?} data-role="bottom-sentinel" class="h-px"></div>
+
+  <div
+    data-role="loading"
+    class="pointer-events-none fixed bottom-6 left-1/2 z-10 hidden -translate-x-1/2 rounded-full bg-white px-4 py-2 text-sm shadow-lg ring-1 ring-black/5"
+  >
+    Loading…
+  </div>
 </div>
 
 <.subscribe_modal

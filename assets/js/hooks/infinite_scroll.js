@@ -68,6 +68,7 @@ export const InfiniteScroll = {
     if (this.boundsFrame) cancelAnimationFrame(this.boundsFrame)
     if (this.syncFrame) cancelAnimationFrame(this.syncFrame)
     clearTimeout(this.pendingTimer)
+    this.setLoading(false)
     this.mutationObserver?.disconnect()
   },
 
@@ -127,13 +128,30 @@ export const InfiniteScroll = {
     if (direction === "down") this.pendingDown = true
     else this.pendingUp = true
 
+    this.setLoading(true)
+
     clearTimeout(this.pendingTimer)
     this.pendingTimer = setTimeout(() => {
       this.pendingDown = false
       this.pendingUp = false
+      this.setLoading(false)
     }, PENDING_TIMEOUT_MS)
 
-    this.pushEvent(event)
+    // Clear the flag from the reply as well as from the patch: a load can
+    // legitimately change nothing (the server found only periods already on
+    // screen), and then no stream mutation would ever clear it.
+    this.pushEvent(event, {}, () => {
+      if (direction === "down") this.pendingDown = false
+      else this.pendingUp = false
+      if (!this.pendingDown && !this.pendingUp) this.setLoading(false)
+    })
+  },
+
+  // The pill lives in the wrapper; the feed only toggles it, so no layout is
+  // added or removed while paginating.
+  setLoading(loading) {
+    const pill = this.el.querySelector('[data-role="loading"]')
+    if (pill) pill.classList.toggle("hidden", !loading)
   },
 
   checkBounds() {
@@ -172,6 +190,7 @@ export const InfiniteScroll = {
     this.pendingDown = false
     this.pendingUp = false
     clearTimeout(this.pendingTimer)
+    this.setLoading(false)
     this.refreshAnchor()
 
     // Keep filling while a sentinel is still in range (short first page, tall

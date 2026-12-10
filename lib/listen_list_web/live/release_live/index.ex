@@ -8,6 +8,8 @@ defmodule ListenListWeb.ReleaseLive.Index do
   # Periods fetched per window, and how many periods the stream keeps in the DOM.
   @max_periods 5
   @window_periods 15
+  # How many extra windows a fetch may scan through when periods are sparse.
+  @scan_windows 2
 
   @impl true
   def mount(_params, _session, socket) do
@@ -167,7 +169,10 @@ defmodule ListenListWeb.ReleaseLive.Index do
       Releases.list_top_releases_grouped_by_period(to_datetime(end_date), period,
         max_per_period: max_per_period,
         max_periods:
-          if(direction == :replace, do: socket.assigns.restore_count, else: max_periods)
+          if(direction == :replace, do: socket.assigns.restore_count, else: max_periods),
+        # A quiet stretch of periods should not end the feed: keep looking a
+        # bounded number of windows further back for qualifying periods.
+        scan_windows: @scan_windows
       )
 
     ends = Enum.map(periods, & &1.period_end)
@@ -188,7 +193,11 @@ defmodule ListenListWeb.ReleaseLive.Index do
         |> assign(
           window: ends,
           window_cursor: List.first(ends),
-          start_of_releases?: newest_loaded?(ends, latest_period),
+          # The scan started at the latest period, so anything newer than the
+          # window simply has no qualifying releases: there is nothing above.
+          start_of_releases?:
+            newest_loaded?(ends, latest_period) or
+              Date.compare(end_date, latest_period) != :lt,
           end_of_releases?: false
         )
         |> stream(:releases, periods, at: -1, limit: -@window_periods)
@@ -200,30 +209,51 @@ defmodule ListenListWeb.ReleaseLive.Index do
         assign(socket, start_of_releases?: true)
 
       {:append, _} ->
-        window = Enum.take(window ++ ends, -@window_periods)
-
-        socket
-        |> assign(
-          window: window,
-          window_cursor: List.first(window),
-          start_of_releases?: newest_loaded?(window, latest_period),
-          end_of_releases?: false
-        )
-        |> stream(:releases, periods, at: -1, limit: -@window_periods)
+        if new_periods(ends, window) == [] do
+          assign(socket, end_of_releases?: true)
+        else
+          append_periods(socket, window, ends, periods, latest_period)
+        end
 
       {:prepend, _} ->
-        window = Enum.take(ends ++ window, @window_periods)
-
-        socket
-        |> assign(
-          window: window,
-          window_cursor: List.first(window),
-          start_of_releases?: newest_loaded?(window, latest_period),
-          end_of_releases?: false
-        )
-        |> stream(:releases, Enum.reverse(periods), at: 0, limit: @window_periods)
+        if new_periods(ends, window) == [] do
+          assign(socket, start_of_releases?: true)
+        else
+          prepend_periods(socket, window, ends, periods, latest_period)
+        end
     end
   end
+
+  defp append_periods(socket, window, ends, periods, latest_period) do
+    window = Enum.take(window ++ ends, -@window_periods)
+
+    socket
+    |> assign(
+      window: window,
+      window_cursor: List.first(window),
+      start_of_releases?: newest_loaded?(window, latest_period),
+      end_of_releases?: false
+    )
+    |> stream(:releases, periods, at: -1, limit: -@window_periods)
+  end
+
+  defp prepend_periods(socket, window, ends, periods, latest_period) do
+    window = Enum.take(ends ++ window, @window_periods)
+
+    socket
+    |> assign(
+      window: window,
+      window_cursor: List.first(window),
+      start_of_releases?: newest_loaded?(window, latest_period),
+      end_of_releases?: false
+    )
+    |> stream(:releases, Enum.reverse(periods), at: 0, limit: @window_periods)
+  end
+
+  # Periods the fetch added that the window does not hold yet. Empty means the
+  # fetch overlapped what is already on screen (a stretch with no data), so the
+  # feed has reached that end instead of loading the same blocks again.
+  defp new_periods(ends, window), do: Enum.reject(ends, &(&1 in window))
 
   # The URL describes the window we already hold when it names its top, or when
   # it names nothing and we are already at the newest periods.
