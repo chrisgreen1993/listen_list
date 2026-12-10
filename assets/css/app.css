@@ -3,3 +3,16 @@
 @import "tailwindcss/utilities";
 
 /* This file is for your main application CSS */
+
+/*
+ * The infinite-scroll feed keeps the viewport still itself (see
+ * assets/js/hooks/infinite_scroll.js): when the stream inserts or trims items
+ * above the viewport it scrolls by exactly the same amount. Browser scroll
+ * anchoring would apply that correction a second time and throw the reader
+ * backwards, so the feed excludes its own nodes as anchor candidates. The hook
+ * also turns anchoring off on the document for as long as a feed is mounted,
+ * which is what actually prevents the double correction.
+ */
+#feed {
+  overflow-anchor: none;
+}
