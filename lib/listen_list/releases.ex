@@ -283,6 +283,18 @@ defmodule ListenList.Releases do
   end
 
   @doc """
+  Updates just the embed data for a release.
+
+  Used by the embed backfill, which works from a release id and url so it doesn't have to load
+  and validate the whole record.
+  """
+  def update_embed(id, embed) when is_integer(id) do
+    Release
+    |> where([r], r.id == ^id)
+    |> Repo.update_all(set: [embed: embed])
+  end
+
+  @doc """
   Deletes a release.
 
   ## Examples

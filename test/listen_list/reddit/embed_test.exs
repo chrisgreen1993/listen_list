@@ -109,89 +109,75 @@ defmodule ListenList.Reddit.EmbedTest do
     <script type="text/javascript" data-tralbum="{&quot;artist&quot;:&quot;JFDR&quot;,&quot;current&quot;:{&quot;album_id&quot;:2553266066,&quot;id&quot;:1239642624,&quot;type&quot;:&quot;track&quot;,&quot;title&quot;:&quot;flow my tears&quot;},&quot;id&quot;:1239642624,&quot;item_type&quot;:&quot;track&quot;,&quot;url&quot;:&quot;https://jfdr.bandcamp.com/track/flow-my-tears&quot;}" data-embed="track_play_auxiliary"></script>
   </body></html>|
 
-  describe "spotify_embed_from_url/1" do
-    test "builds an iframe for albums and playlists" do
+  describe "spotify_embed/1" do
+    test "resolves the item type and id for albums and playlists" do
       for type <- ~w(album playlist artist show episode) do
-        assert %{"provider_name" => "Spotify", "html" => html} =
-                 Embed.spotify_embed_from_url(
-                   "https://open.spotify.com/#{type}/7dI5ylJAXD8DmLeBlhOcMp"
-                 )
-
-        assert html =~ ~s(src="https://open.spotify.com/embed/#{type}/7dI5ylJAXD8DmLeBlhOcMp")
-        assert html =~ ~s(height="352")
+        assert Embed.spotify_embed("https://open.spotify.com/#{type}/7dI5ylJAXD8DmLeBlhOcMp") ==
+                 %{
+                   "provider_name" => "Spotify",
+                   "item_type" => type,
+                   "item_id" => "7dI5ylJAXD8DmLeBlhOcMp"
+                 }
       end
     end
 
-    test "builds a shorter iframe for tracks" do
-      assert %{"html" => html} =
-               Embed.spotify_embed_from_url(
-                 "https://open.spotify.com/track/3KlXQiQMbAnGz3cXADWMed"
-               )
-
-      assert html =~ ~s(src="https://open.spotify.com/embed/track/3KlXQiQMbAnGz3cXADWMed")
-      assert html =~ ~s(height="152")
+    test "resolves tracks" do
+      assert Embed.spotify_embed("https://open.spotify.com/track/3KlXQiQMbAnGz3cXADWMed") ==
+               %{
+                 "provider_name" => "Spotify",
+                 "item_type" => "track",
+                 "item_id" => "3KlXQiQMbAnGz3cXADWMed"
+               }
     end
 
     test "handles locale prefixed urls" do
-      assert %{"html" => html} =
-               Embed.spotify_embed_from_url(
+      assert %{"item_type" => "album", "item_id" => "7dI5ylJAXD8DmLeBlhOcMp"} =
+               Embed.spotify_embed(
                  "https://open.spotify.com/intl-de/album/7dI5ylJAXD8DmLeBlhOcMp"
                )
-
-      assert html =~ ~s(src="https://open.spotify.com/embed/album/7dI5ylJAXD8DmLeBlhOcMp")
     end
 
     test "ignores query params and fragments" do
-      assert %{"html" => html} =
-               Embed.spotify_embed_from_url(
+      assert %{"item_type" => "album", "item_id" => "7dI5ylJAXD8DmLeBlhOcMp"} =
+               Embed.spotify_embed(
                  "https://open.spotify.com/album/7dI5ylJAXD8DmLeBlhOcMp?si=abc#frag"
                )
-
-      assert html =~ ~s(src="https://open.spotify.com/embed/album/7dI5ylJAXD8DmLeBlhOcMp")
     end
 
-    test "returns nil for urls it can't build an embed for" do
-      assert Embed.spotify_embed_from_url("https://example.com/album/123") == nil
-      assert Embed.spotify_embed_from_url("https://open.spotify.com/collection/tracks") == nil
-      assert Embed.spotify_embed_from_url(nil) == nil
+    test "returns nil for urls it can't resolve" do
+      assert Embed.spotify_embed("https://example.com/album/123") == nil
+      assert Embed.spotify_embed("https://open.spotify.com/collection/tracks") == nil
+      assert Embed.spotify_embed(nil) == nil
     end
   end
 
   describe "bandcamp_embed_from_html/2" do
-    test "builds an album player for album pages" do
-      assert %{"provider_name" => "BandCamp", "html" => html} =
-               Embed.bandcamp_embed_from_html(@bandcamp_album_page)
-
-      assert html =~ ~s(src="https://bandcamp.com/EmbeddedPlayer/album=2981052713/)
-      assert html =~ "tracklist=false"
+    test "resolves the item type and id for album pages" do
+      assert Embed.bandcamp_embed_from_html(@bandcamp_album_page) == %{
+               "provider_name" => "BandCamp",
+               "item_type" => "album",
+               "item_id" => 2_981_052_713
+             }
     end
 
-    test "uses the large player, sized like the markup Bandcamp generates" do
-      assert %{"html" => html} = Embed.bandcamp_embed_from_html(@bandcamp_album_page)
-
-      assert html =~ ~s(style="border: 0; width: 350px; height: 470px;")
-      refute html =~ "artwork=small"
-      assert html =~ ~s(<a href="https://nilsfrahm.bandcamp.com/album/room-for-the-elephant">)
-      assert html =~ "Room for the Elephant by Nils Frahm"
+    test "resolves the item type and id for track pages" do
+      assert Embed.bandcamp_embed_from_html(@bandcamp_track_page) == %{
+               "provider_name" => "BandCamp",
+               "item_type" => "track",
+               "item_id" => 1_239_642_624
+             }
     end
 
-    test "builds a track player for track pages" do
-      assert %{"provider_name" => "BandCamp", "html" => html} =
-               Embed.bandcamp_embed_from_html(@bandcamp_track_page)
+    test "stores the provider and id rather than any markup" do
+      embed = Embed.bandcamp_embed_from_html(@bandcamp_album_page)
 
-      assert html =~ ~s(src="https://bandcamp.com/EmbeddedPlayer/track=1239642624/)
-      assert html =~ ~s(style="border: 0; width: 350px; height: 440px;")
-      assert html =~ "flow my tears by JFDR"
-    end
+      refute Map.has_key?(embed, "html")
 
-    test "escapes html in the fallback link" do
-      page =
-        ~s|<div data-tralbum="{&quot;artist&quot;:&quot;Simon &amp; Garfunkel&quot;,&quot;current&quot;:{&quot;title&quot;:&quot;A &lt; B&quot;},&quot;id&quot;:1,&quot;item_type&quot;:&quot;album&quot;,&quot;url&quot;:&quot;https://example.bandcamp.com/album/a?x=1&amp;y=2&quot;}"></div>|
-
-      assert %{"html" => html} = Embed.bandcamp_embed_from_html(page)
-
-      assert html =~ "A &lt; B by Simon &amp; Garfunkel"
-      assert html =~ "https://example.bandcamp.com/album/a?x=1&amp;y=2"
+      assert embed == %{
+               "provider_name" => "BandCamp",
+               "item_type" => "album",
+               "item_id" => 2_981_052_713
+             }
     end
 
     test "returns nil when the page has no data-tralbum" do
@@ -229,7 +215,7 @@ defmodule ListenList.Reddit.EmbedTest do
         if String.contains?(url, "unresolvable") do
           nil
         else
-          %{"provider_name" => "Fake", "html" => "<iframe src=\"#{url}\"></iframe>"}
+          %{"provider_name" => "Fake", "item_type" => "album", "item_id" => url}
         end
       end
 
@@ -242,11 +228,12 @@ defmodule ListenList.Reddit.EmbedTest do
       assert [
                %{
                  embed: %{
-                   "html" => "<iframe src=\"https://open.spotify.com/album/abc\"></iframe>"
+                   "provider_name" => "Fake",
+                   "item_type" => "album",
+                   "item_id" => "https://open.spotify.com/album/abc"
                  }
                }
-             ] =
-               Embed.attach_embeds(releases, resolver)
+             ] = Embed.attach_embeds(releases, resolver)
     end
 
     test "resolves each unique url once", %{resolver: resolver} do
@@ -261,7 +248,15 @@ defmodule ListenList.Reddit.EmbedTest do
       refute_received {:resolved, _}
     end
 
-    test "leaves releases that already have an embed alone", %{resolver: resolver} do
+    test "leaves releases with resolved embed data alone", %{resolver: resolver} do
+      embed = %{"provider_name" => "BandCamp", "item_type" => "album", "item_id" => 12_345}
+      releases = [%{reddit_id: "a", url: "https://x.bandcamp.com/album/y", embed: embed}]
+
+      assert [%{embed: ^embed}] = Embed.attach_embeds(releases, resolver)
+      refute_received {:resolved, _}
+    end
+
+    test "leaves releases with oEmbed markup from reddit alone", %{resolver: resolver} do
       embed = %{"provider_name" => "Spotify", "html" => "<iframe>existing</iframe>"}
       releases = [%{reddit_id: "a", url: "https://open.spotify.com/album/abc", embed: embed}]
 
@@ -269,7 +264,7 @@ defmodule ListenList.Reddit.EmbedTest do
       refute_received {:resolved, _}
     end
 
-    test "fills in an embed that doesn't have any html", %{resolver: resolver} do
+    test "fills in an embed that can't be played", %{resolver: resolver} do
       releases = [
         %{reddit_id: "a", url: "https://open.spotify.com/album/abc", embed: %{"html" => nil}}
       ]

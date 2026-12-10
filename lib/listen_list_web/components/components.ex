@@ -4,6 +4,7 @@ defmodule ListenListWeb.Components do
       import unquote(__MODULE__).{
         ReleaseCard,
         PeriodHeader,
+        ReleaseEmbed,
         ReleaseModal,
         SubscribeModal
       }

@@ -2,26 +2,26 @@ defmodule ListenListWeb.Components.ReleaseModal do
   use Phoenix.Component
 
   alias Phoenix.LiveView.JS
-  import Phoenix.HTML
+  alias ListenListWeb.Components.ReleaseEmbed
+  import ListenListWeb.Components.ReleaseEmbed, only: [release_embed: 1]
   import ListenListWeb.CoreComponents
 
   attr :release, :map
   attr :on_cancel, :string
 
   def release_modal(assigns) do
-    assigns = assign(assigns, :embed_html, embed_html(assigns.release))
+    assigns = assign(assigns, :embed?, ReleaseEmbed.embed?(assigns.release))
 
     ~H"""
     <.modal id="release-modal" show on_cancel={JS.push(@on_cancel)}>
       <h2 class="font-bold text-xl mb-2">{@release.album}</h2>
       <p class="text-gray-700 text-base">{@release.artist}</p>
-      <!-- Embeds declare their own size: Spotify fills the width, Bandcamp's player has a fixed
-      width so it is centred rather than stretched -->
-      <div :if={@embed_html} class="mt-4 flex justify-center">
-        {raw(HtmlEntities.decode(@embed_html))}
+      <!-- Embeds are centred rather than stretched: the Bandcamp player has a fixed width -->
+      <div :if={@embed?} class="mt-4 flex justify-center">
+        <.release_embed release={@release} />
       </div>
       <img
-        :if={is_nil(@embed_html) && @release.thumbnail_url}
+        :if={!@embed? && @release.thumbnail_url}
         class="w-full mt-4"
         src={@release.thumbnail_url}
         alt={@release.album}
@@ -36,9 +36,4 @@ defmodule ListenListWeb.Components.ReleaseModal do
     </.modal>
     """
   end
-
-  # The embed is stored as the oEmbed data Reddit used to provide, or as a map we build ourselves
-  # from the release url. Only render it when there is actually some html to show.
-  defp embed_html(%{embed: %{"html" => html}}) when is_binary(html), do: html
-  defp embed_html(_release), do: nil
 end

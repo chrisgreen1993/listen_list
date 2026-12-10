@@ -18,14 +18,15 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
   @shortdoc "Resolves the embed for releases that don't have one yet"
 
   @moduledoc """
-  Resolves and stores the embed for every release that doesn't have one.
+  Resolves and stores the embed data for every release that doesn't have any.
 
   Reddit stopped providing oEmbed data for Spotify and Bandcamp links in June 2025, so releases
-  imported since then have no embed. Embeds are now resolved from the release url.
+  imported since then have no embed. Embeds are resolved from the release url.
 
   Bandcamp embeds need one request per release, so rows are processed in batches with a pause in
-  between, and rejected releases are skipped. Unresolvable releases are logged and left alone, so
-  this task is safe to run again.
+  between. Rejected releases are skipped, and so are releases that aren't hosted on Spotify or
+  Bandcamp since there is nothing to resolve for them. Unresolvable releases are logged and left
+  alone, so this task is safe to run again.
 
       mix backfill_release_embeds
       mix backfill_release_embeds 25 500
@@ -41,10 +42,7 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
     Logger.info("Backfilling release embeds (batch size: #{batch_size}, pause: #{pause_ms}ms)")
 
     %{updated: updated, unresolved: unresolved} =
-      backfill(batch_size, pause_ms, 0, %{
-        updated: 0,
-        unresolved: 0
-      })
+      backfill(batch_size, pause_ms, 0, %{updated: 0, unresolved: 0})
 
     Logger.info(
       "Backfill complete: resolved #{updated} embeds, #{unresolved} releases left without one"
@@ -63,11 +61,15 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
     end
   end
 
+  # Only id and url are selected so that a release with data the schema can't load anymore
+  # (e.g. an import type that isn't in the enum) doesn't break the backfill.
   defp releases_without_embed(last_id, batch_size) do
     from(r in Release,
+      select: %{id: r.id, url: r.url},
       where: is_nil(r.embed),
       where: r.import_status != :rejected,
       where: not is_nil(r.url),
+      where: like(r.url, "%open.spotify.com%") or like(r.url, "%bandcamp.com%"),
       where: r.id > ^last_id,
       order_by: [asc: r.id],
       limit: ^batch_size
@@ -76,33 +78,29 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
   end
 
   defp update_batch(releases, totals) do
-    # attach_embeds/1 returns copies of the releases with the embed added. We write the embed
-    # through the original struct so the changeset sees it as a change - Ecto skips fields whose
-    # value already matches the struct it is casting from.
     releases
-    |> Enum.zip(Embed.attach_embeds(releases))
-    |> Enum.reduce(totals, fn {release, resolved}, totals ->
-      update_release(release, Map.get(resolved, :embed), totals)
+    |> Embed.attach_embeds()
+    |> Enum.reduce(totals, fn release, totals ->
+      case Map.get(release, :embed) do
+        %{} = embed -> update_release(release, embed, totals)
+        _ -> log_unresolved(release, totals)
+      end
     end)
   end
 
-  defp update_release(%Release{} = release, %{} = embed, totals) do
-    case Releases.update_release(release, %{embed: embed}) do
-      {:ok, _release} ->
+  defp update_release(%{id: id, url: url}, embed, totals) do
+    case Releases.update_embed(id, embed) do
+      {1, _} ->
         %{totals | updated: totals.updated + 1}
 
-      {:error, changeset} ->
-        Logger.error(
-          "Failed to update the embed for release #{release.id} (#{release.url}): " <>
-            inspect(changeset.errors)
-        )
-
+      other ->
+        Logger.error("Failed to update the embed for release #{id} (#{url}): #{inspect(other)}")
         %{totals | unresolved: totals.unresolved + 1}
     end
   end
 
-  defp update_release(%Release{} = release, _embed, totals) do
-    Logger.warning("Could not resolve the embed for release #{release.id} (#{release.url})")
+  defp log_unresolved(%{url: url} = release, totals) do
+    Logger.warning("Could not resolve the embed for release #{release.id} (#{url})")
     %{totals | unresolved: totals.unresolved + 1}
   end
 
