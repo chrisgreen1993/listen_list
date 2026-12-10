@@ -25,6 +25,13 @@ defmodule ListenList.Releases.Macros do
                )}
             end
 
+          :embed ->
+            # only replace an existing embed when we have resolved a new one, so a failed
+            # embed lookup never wipes out data we already have
+            quote do
+              {:embed, fragment("COALESCE(excluded.embed, ?)", field(r, :embed))}
+            end
+
           _ ->
             # the rest of the fields we just update with the new value
             quote do

@@ -17,16 +17,22 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
 
   defp period_block(weeks_ago), do: "#releases-#{Date.to_iso8601(week_end(weeks_ago))}"
 
-  defp create_week(weeks_ago, count) do
+  defp create_week(weeks_ago, count, attrs \\ %{}) do
     start_date = week_end(weeks_ago) |> Timex.shift(weeks: -1) |> Date.add(1)
 
     for i <- 1..count do
-      release_fixture(%{
-        reddit_id: "index-test-#{weeks_ago}-#{i}",
-        artist: "Artist #{weeks_ago}-#{i}",
-        score: 1_000 - i,
-        post_created_at: DateTime.new!(start_date, ~T[12:00:00], "Etc/UTC")
-      })
+      release_fixture(
+        Map.merge(
+          %{
+            reddit_id: "index-test-#{weeks_ago}-#{i}",
+            artist: "Artist #{weeks_ago}-#{i}",
+            score: 1_000 - i,
+            thumbnail_url: "https://example.com/artwork.jpg",
+            post_created_at: DateTime.new!(start_date, ~T[12:00:00], "Etc/UTC")
+          },
+          attrs
+        )
+      )
     end
   end
 
@@ -142,5 +148,65 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     assert_patch(view, ~p"/?period=month")
     refute has_element?(view, period_block(0))
     assert has_element?(view, "#feed[data-next=next_periods]")
+  end
+
+  describe "release modal" do
+    defp open_modal(conn, attrs) do
+      [release | _] = create_week(0, 5, attrs)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      html =
+        view
+        |> element(~s|a[phx-value-id="#{release.id}"]|)
+        |> render_click()
+
+      {release, html}
+    end
+
+    test "renders the bandcamp player", %{conn: conn} do
+      {_release, html} =
+        open_modal(conn, %{
+          embed: %{"provider_name" => "BandCamp", "item_type" => "album", "item_id" => 2_981_052_713}
+        })
+
+      assert html =~ "https://bandcamp.com/EmbeddedPlayer/album=2981052713/"
+      assert html =~ "width: 350px; height: 470px;"
+      assert html =~ ~s(class="mt-4 overflow-x-auto")
+      assert html =~ ~s(class="flex justify-start sm:justify-center")
+      assert html =~ ~s(class="shrink-0")
+    end
+
+    test "renders the spotify player", %{conn: conn} do
+      {_release, html} =
+        open_modal(conn, %{
+          embed: %{"provider_name" => "Spotify", "item_type" => "album", "item_id" => "7dI5ylJ"}
+        })
+
+      assert html =~ "https://open.spotify.com/embed/album/7dI5ylJ"
+    end
+
+    test "renders the oEmbed markup reddit provided", %{conn: conn} do
+      {_release, html} =
+        open_modal(conn, %{
+          embed: %{"provider_name" => "Spotify", "html" => "<iframe src=\"spotify\"></iframe>"}
+        })
+
+      assert html =~ "<iframe src=\"spotify\"></iframe>"
+    end
+
+    test "renders the thumbnail when the release has no embed", %{conn: conn} do
+      {release, html} = open_modal(conn, %{embed: nil})
+
+      refute html =~ "<iframe"
+      assert html =~ ~s|src="#{release.thumbnail_url}"|
+    end
+
+    test "falls back to the thumbnail when the embed data can't be played", %{conn: conn} do
+      {release, html} = open_modal(conn, %{embed: %{"provider_name" => "Spotify"}})
+
+      refute html =~ "<iframe"
+      assert html =~ ~s|src="#{release.thumbnail_url}"|
+    end
   end
 end
