@@ -23,8 +23,8 @@ defmodule ListenListWeb.Components.ReleaseEmbed do
 
   def release_embed(assigns) do
     case embed_data(Map.get(assigns.release, :embed)) do
-      {:oembed, html} ->
-        assigns |> assign(:html, html) |> oembed_embed()
+      {:legacy_oembed, html} ->
+        assigns |> assign(:html, html) |> legacy_oembed()
 
       {:spotify, item_type, item_id} ->
         assigns
@@ -46,8 +46,9 @@ defmodule ListenListWeb.Components.ReleaseEmbed do
   """
   def embed?(release), do: embed_data(Map.get(release, :embed)) != :none
 
-  # The oEmbed markup Reddit used to provide, stored on releases imported before June 2025
-  defp embed_data(%{"html" => html}) when is_binary(html), do: {:oembed, html}
+  # The oEmbed markup Reddit used to provide, stored on releases imported before June 2025 and on
+  # releases from providers we don't resolve ourselves (YouTube, Apple, ...)
+  defp embed_data(%{"html" => html}) when is_binary(html), do: {:legacy_oembed, html}
 
   defp embed_data(%{"provider_name" => "Spotify", "item_type" => item_type, "item_id" => item_id})
        when is_binary(item_type) and not is_nil(item_id),
@@ -63,7 +64,7 @@ defmodule ListenListWeb.Components.ReleaseEmbed do
 
   defp embed_data(_), do: :none
 
-  defp oembed_embed(assigns) do
+  defp legacy_oembed(assigns) do
     ~H"""
     {raw(HtmlEntities.decode(@html))}
     """

@@ -23,10 +23,12 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
   Reddit stopped providing oEmbed data for Spotify and Bandcamp links in June 2025, so releases
   imported since then have no embed. Embeds are resolved from the release url.
 
-  Bandcamp embeds need one request per release, so rows are processed in batches with a pause in
-  between. Rejected releases are skipped, and so are releases that aren't hosted on Spotify or
-  Bandcamp since there is nothing to resolve for them. Unresolvable releases are logged and left
-  alone, so this task is safe to run again.
+  Bandcamp embeds need one request per release, so releases are resolved one at a time with a
+  pause between batches, and the task stops if Bandcamp starts throttling us. Releases already
+  resolved are skipped, so running it again picks up where it left off.
+
+  Rejected releases are skipped, and so are releases that aren't hosted on Spotify or Bandcamp
+  since there is nothing to resolve for them. Unresolvable releases are logged and left alone.
 
       mix backfill_release_embeds
       mix backfill_release_embeds 25 500
@@ -55,9 +57,19 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
         totals
 
       releases ->
-        totals = update_batch(releases, totals)
-        Process.sleep(pause_ms)
-        backfill(batch_size, pause_ms, List.last(releases).id, totals)
+        case update_batch(releases, totals) do
+          {:ok, totals} ->
+            Process.sleep(pause_ms)
+            backfill(batch_size, pause_ms, List.last(releases).id, totals)
+
+          {:throttled, status, totals} ->
+            Logger.warning(
+              "Bandcamp responded with #{status}, stopping so we don't get blocked. " <>
+                "Run the task again later to continue."
+            )
+
+            totals
+        end
     end
   end
 
@@ -77,13 +89,13 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
     |> Repo.all()
   end
 
+  # Releases are resolved one at a time so Bandcamp only ever sees a trickle of requests
   defp update_batch(releases, totals) do
-    releases
-    |> Embed.attach_embeds()
-    |> Enum.reduce(totals, fn release, totals ->
-      case Map.get(release, :embed) do
-        %{} = embed -> update_release(release, embed, totals)
-        _ -> log_unresolved(release, totals)
+    Enum.reduce_while(releases, {:ok, totals}, fn release, {:ok, totals} ->
+      case Embed.resolve_embed(release.url) do
+        {:ok, %{} = embed} -> {:cont, {:ok, update_release(release, embed, totals)}}
+        {:throttled, status} -> {:halt, {:throttled, status, totals}}
+        _ -> {:cont, {:ok, log_unresolved(release, totals)}}
       end
     end)
   end

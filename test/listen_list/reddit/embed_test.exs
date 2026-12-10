@@ -151,6 +151,56 @@ defmodule ListenList.Reddit.EmbedTest do
     end
   end
 
+  describe "resolve_embed/2" do
+    test "resolves spotify without fetching anything" do
+      fetcher = fn _url -> flunk("spotify should not make a request") end
+
+      assert {:ok, %{"provider_name" => "Spotify", "item_type" => "album", "item_id" => "abc"}} =
+               Embed.resolve_embed("https://open.spotify.com/album/abc", fetcher)
+    end
+
+    test "resolves bandcamp from the page" do
+      fetcher = fn _url -> {:ok, @bandcamp_album_page} end
+
+      assert {:ok, %{"provider_name" => "BandCamp", "item_id" => 2_981_052_713}} =
+               Embed.resolve_embed(
+                 "https://nilsfrahm.bandcamp.com/album/room-for-the-elephant",
+                 fetcher
+               )
+    end
+
+    test "reports when bandcamp throttles us" do
+      for status <- [403, 429] do
+        fetcher = fn _url -> {:error, {:status, status}} end
+
+        assert {:throttled, ^status} =
+                 Embed.resolve_embed("https://nilsfrahm.bandcamp.com/album/x", fetcher)
+      end
+    end
+
+    test "is unresolved for other errors, missing pages and unsupported urls" do
+      assert :unresolved =
+               Embed.resolve_embed(
+                 "https://nilsfrahm.bandcamp.com/album/x",
+                 fn _url -> {:error, {:status, 404}} end
+               )
+
+      assert :unresolved =
+               Embed.resolve_embed(
+                 "https://nilsfrahm.bandcamp.com/album/x",
+                 fn _url -> {:error, :timeout} end
+               )
+
+      assert :unresolved =
+               Embed.resolve_embed(
+                 "https://nilsfrahm.bandcamp.com/album/x",
+                 fn _url -> {:ok, "<html>nothing here</html>"} end
+               )
+
+      assert :unresolved = Embed.resolve_embed("https://youtu.be/xyz")
+    end
+  end
+
   describe "bandcamp_embed_from_html/2" do
     test "resolves the item type and id for album pages" do
       assert Embed.bandcamp_embed_from_html(@bandcamp_album_page) == %{

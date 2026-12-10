@@ -29,6 +29,9 @@ defmodule ListenList.Reddit.Embed do
   @bandcamp_tralbum_regex ~r/data-tralbum="([^"]+)"/
   @bandcamp_item_types ["album", "track"]
 
+  # Responses that mean the provider wants us to back off rather than retry
+  @throttle_statuses [403, 429]
+
   def supported_provider?(%{"provider_name" => provider_name}) do
     Enum.member?(Keyword.values(@providers), provider_name)
   end
@@ -86,14 +89,32 @@ defmodule ListenList.Reddit.Embed do
   Returns `nil` if the URL isn't supported or the release couldn't be resolved. Never raises.
   """
   def build_embed(url) when is_binary(url) do
-    case provider_for_url(url) do
-      :spotify -> spotify_embed(url)
-      :bandcamp -> bandcamp_embed(url)
-      nil -> nil
+    case resolve_embed(url) do
+      {:ok, embed} -> embed
+      _ -> nil
     end
   end
 
   def build_embed(_), do: nil
+
+  @doc """
+  Resolves a release URL, reporting when a provider asked us to back off.
+
+  Returns `{:ok, embed}`, `:unresolved` when there is nothing to resolve or the release couldn't
+  be resolved, or `{:throttled, status_code}` when the provider rate limited us. Long running
+  callers use the throttle result to stop instead of retrying every release.
+  """
+  def resolve_embed(url, fetcher \\ &http_get/1)
+
+  def resolve_embed(url, fetcher) when is_binary(url) do
+    case provider_for_url(url) do
+      :spotify -> {:ok, spotify_embed(url)}
+      :bandcamp -> bandcamp_embed_result(url, fetcher)
+      nil -> :unresolved
+    end
+  end
+
+  def resolve_embed(_, _), do: :unresolved
 
   @doc """
   Adds embed data to each release that doesn't have any yet.
@@ -222,11 +243,25 @@ defmodule ListenList.Reddit.Embed do
 
   def bandcamp_embed_from_html(_, _), do: nil
 
-  defp bandcamp_embed(url) do
-    case http_get(url) do
-      {:ok, body} -> bandcamp_embed_from_html(body, url)
-      :error -> nil
+  defp bandcamp_embed_result(url, fetcher) do
+    case fetcher.(url) do
+      {:ok, body} ->
+        case bandcamp_embed_from_html(body, url) do
+          %{} = embed -> {:ok, embed}
+          nil -> :unresolved
+        end
+
+      {:error, {:status, status}} when status in @throttle_statuses ->
+        Logger.warning("Fetching the embed for #{url} was throttled with status #{status}")
+        {:throttled, status}
+
+      _ ->
+        :unresolved
     end
+  rescue
+    error ->
+      Logger.debug("Resolving the embed for #{url} raised #{inspect(error)}")
+      :unresolved
   end
 
   defp http_get(url) do
@@ -236,15 +271,15 @@ defmodule ListenList.Reddit.Embed do
 
       {:ok, %{status_code: status_code}} ->
         Logger.debug("Fetching the embed for #{url} failed with status code #{status_code}")
-        :error
+        {:error, {:status, status_code}}
 
       {:error, reason} ->
         Logger.debug("Fetching the embed for #{url} failed with reason #{inspect(reason)}")
-        :error
+        {:error, reason}
     end
   rescue
     error ->
       Logger.debug("Fetching the embed for #{url} raised #{inspect(error)}")
-      :error
+      {:error, error}
   end
 end
