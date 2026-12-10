@@ -23,7 +23,11 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
   Reddit stopped providing oEmbed data for Spotify and Bandcamp links in June 2025, so releases
   imported since then have no embed. Embeds are resolved from the release url.
 
-  Bandcamp embeds need one request per release, so releases are resolved one at a time with a
+  It first converts the oEmbed markup Reddit stored on older releases into a provider and id,
+  which needs no requests. Releases from providers we don't play ourselves (YouTube, Apple, ...)
+  keep their markup and are rendered as-is.
+
+  Bandcamp embeds then need one request per release, so releases are resolved one at a time with a
   pause between batches, and the task stops if Bandcamp starts throttling us. Releases already
   resolved are skipped, so running it again picks up where it left off.
 
@@ -43,12 +47,62 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
 
     Logger.info("Backfilling release embeds (batch size: #{batch_size}, pause: #{pause_ms}ms)")
 
+    %{migrated: migrated, as_markup: as_markup} =
+      migrate_markup(batch_size, 0, %{migrated: 0, as_markup: 0})
+
+    Logger.info(
+      "Converted #{migrated} releases from oEmbed markup to a provider and id, " <>
+        "#{as_markup} left with their markup"
+    )
+
     %{updated: updated, unresolved: unresolved} =
       backfill(batch_size, pause_ms, 0, %{updated: 0, unresolved: 0})
 
     Logger.info(
       "Backfill complete: resolved #{updated} embeds, #{unresolved} releases left without one"
     )
+  end
+
+  # Older releases have the oEmbed markup Reddit provided, which we can turn into a provider and id
+  # without any requests. Providers we don't play ourselves keep their markup.
+  defp migrate_markup(batch_size, last_id, totals) do
+    case releases_with_markup(last_id, batch_size) do
+      [] ->
+        totals
+
+      releases ->
+        totals =
+          Enum.reduce(releases, totals, fn release, totals ->
+            case Embed.embed_from_markup(release.embed) do
+              %{} = embed -> migrate_release(release, embed, totals)
+              nil -> %{totals | as_markup: totals.as_markup + 1}
+            end
+          end)
+
+        migrate_markup(batch_size, List.last(releases).id, totals)
+    end
+  end
+
+  defp releases_with_markup(last_id, batch_size) do
+    from(r in Release,
+      select: %{id: r.id, embed: r.embed},
+      where: not is_nil(fragment("?->>'html'", r.embed)),
+      where: r.id > ^last_id,
+      order_by: [asc: r.id],
+      limit: ^batch_size
+    )
+    |> Repo.all()
+  end
+
+  defp migrate_release(%{id: id}, embed, totals) do
+    case Releases.update_embed(id, embed) do
+      {1, _} ->
+        %{totals | migrated: totals.migrated + 1}
+
+      other ->
+        Logger.error("Failed to convert the embed for release #{id}: #{inspect(other)}")
+        %{totals | as_markup: totals.as_markup + 1}
+    end
   end
 
   defp backfill(batch_size, pause_ms, last_id, totals) do

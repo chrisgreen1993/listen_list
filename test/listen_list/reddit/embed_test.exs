@@ -255,6 +255,61 @@ defmodule ListenList.Reddit.EmbedTest do
     end
   end
 
+  # The markup Reddit stored was usually wrapped in an embedly iframe
+  @spotify_markup %{
+    "provider_name" => "Spotify",
+    "html" =>
+      ~s|<iframe class="embedly-embed" src="https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fopen.spotify.com%2Fembed%2Falbum%2F25vAyjfccw1CQoiNAPJWuy%3Futm_source%3Doembed&display_name=Spotify" width="456" height="352"></iframe>|
+  }
+
+  @bandcamp_markup %{
+    "provider_name" => "BandCamp",
+    "html" =>
+      ~s|<iframe class="embedly-embed" src="https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fbandcamp.com%2FEmbeddedPlayer%2Fv%3D2%2Falbum%3D1099299603%2Fsize%3Dlarge%2Flinkcol%3D0084B4%2Fnotracklist%3Dtrue%2Ftwittercard%3Dtrue%2F&display_name=BandCamp" width="400" height="472"></iframe>|
+  }
+
+  @youtube_markup %{
+    "provider_name" => "YouTube",
+    "html" =>
+      ~s|<iframe width="267" height="200" src="https://www.youtube.com/embed/sLdlh1OVnfM?feature=oembed"></iframe>|
+  }
+
+  describe "embed_from_markup/1" do
+    test "converts the embedly wrapped spotify markup reddit stored" do
+      assert Embed.embed_from_markup(@spotify_markup) == %{
+               "provider_name" => "Spotify",
+               "item_type" => "album",
+               "item_id" => "25vAyjfccw1CQoiNAPJWuy"
+             }
+    end
+
+    test "converts the embedly wrapped bandcamp markup reddit stored" do
+      assert Embed.embed_from_markup(@bandcamp_markup) == %{
+               "provider_name" => "BandCamp",
+               "item_type" => "album",
+               "item_id" => 1_099_299_603
+             }
+    end
+
+    test "converts a direct player url" do
+      assert %{"item_type" => "track", "item_id" => "3KlXQiQMbAnGz3cXADWMed"} =
+               Embed.embed_from_markup(%{
+                 "html" =>
+                   ~s|<iframe src="https://open.spotify.com/embed/track/3KlXQiQMbAnGz3cXADWMed"></iframe>|
+               })
+    end
+
+    test "leaves markup for providers we don't play ourselves" do
+      assert Embed.embed_from_markup(@youtube_markup) == nil
+    end
+
+    test "returns nil when there is no markup or it can't be parsed" do
+      assert Embed.embed_from_markup(nil) == nil
+      assert Embed.embed_from_markup(%{"html" => nil}) == nil
+      assert Embed.embed_from_markup(%{"html" => "<div>nothing</div>"}) == nil
+    end
+  end
+
   describe "attach_embeds/1" do
     setup do
       parent = self()

@@ -32,12 +32,20 @@ defmodule ListenList.Reddit.Embed do
   # Responses that mean the provider wants us to back off rather than retry
   @throttle_statuses [403, 429]
 
+  # Reddit's oEmbed markup points at the player either directly or through embedly, e.g.
+  # https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fopen.spotify.com%2Fembed%2Falbum%2F...
+  @spotify_markup_regex ~r{open\.spotify\.com/embed/(album|track|artist|playlist|show|episode)/([A-Za-z0-9]+)}
+  @bandcamp_markup_regex ~r{bandcamp\.com/EmbeddedPlayer/(?:v=\d+/)?(album|track)=(\d+)}
+
   def supported_provider?(%{"provider_name" => provider_name}) do
     Enum.member?(Keyword.values(@providers), provider_name)
   end
 
   def supported_provider?(_), do: false
 
+  # Only used for posts that come with Reddit's oEmbed data, which is everything imported before
+  # June 2025 and anything imported from a dump file. New API imports have no oEmbed data, so their
+  # artist and album come from the post title instead.
   def extract_album_details(%{
         "provider_name" => unquote(@providers[:spotify]),
         "description" => description
@@ -242,6 +250,51 @@ defmodule ListenList.Reddit.Embed do
   end
 
   def bandcamp_embed_from_html(_, _), do: nil
+
+  @doc """
+  Extracts the provider and id from oEmbed markup Reddit stored on a release.
+
+  Returns `nil` for releases we can't play ourselves (YouTube, Apple, ...), whose markup is
+  rendered as-is instead.
+  """
+  def embed_from_markup(%{"html" => html}) when is_binary(html) do
+    # The markup usually wraps the player url in an embedly iframe, so decode before matching
+    decoded = URI.decode_www_form(html)
+
+    with nil <- spotify_markup_embed(decoded) do
+      bandcamp_markup_embed(decoded)
+    end
+  end
+
+  def embed_from_markup(_), do: nil
+
+  defp spotify_markup_embed(html) do
+    case Regex.run(@spotify_markup_regex, html) do
+      [_, item_type, item_id] ->
+        %{
+          "provider_name" => @providers[:spotify],
+          "item_type" => item_type,
+          "item_id" => item_id
+        }
+
+      _ ->
+        nil
+    end
+  end
+
+  defp bandcamp_markup_embed(html) do
+    case Regex.run(@bandcamp_markup_regex, html) do
+      [_, item_type, item_id] ->
+        %{
+          "provider_name" => @providers[:bandcamp],
+          "item_type" => item_type,
+          "item_id" => String.to_integer(item_id)
+        }
+
+      _ ->
+        nil
+    end
+  end
 
   defp bandcamp_embed_result(url, fetcher) do
     case fetcher.(url) do
