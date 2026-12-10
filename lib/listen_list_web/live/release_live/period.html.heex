@@ -27,10 +27,7 @@
     />
   </div>
 
-  <div :if={@end_of_releases?} class="py-10 text-center text-sm text-gray-500">
-    That's everything we have for this period.
-  </div>
-  <div :if={!@end_of_releases?} data-role="bottom-sentinel" class="h-px"></div>
+  <div data-role="bottom-sentinel" class="h-px"></div>
 
   <div
     data-role="loading"

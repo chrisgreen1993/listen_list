@@ -82,16 +82,20 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     assert has_element?(view, "#releases-#{Enum.at(releases, 24).id}")
   end
 
-  test "stops at the last page and shows the end of the list", %{conn: conn} do
+  test "stops at the last page", %{conn: conn} do
     releases = create_releases(25)
 
     {:ok, view, _html} = live(conn, period_path())
 
-    # 25 releases fit in two pages, so there is nothing left to load.
+    # 25 releases fit in two pages, so there is nothing left to load: the feed
+    # has no next event to push, and loading another page is a no-op.
     assert has_element?(view, "#releases-#{Enum.at(releases, 24).id}")
     refute has_element?(view, "#feed[data-next]")
-    refute has_element?(view, "#feed [data-role=bottom-sentinel]")
-    assert render(view) =~ "everything we have"
+
+    render_click(view, "next_page")
+
+    assert has_element?(view, "#releases-#{Enum.at(releases, 24).id}")
+    refute has_element?(view, "#feed[data-next]")
   end
 
   test "rebuilds the window from the page cursor", %{conn: conn} do
