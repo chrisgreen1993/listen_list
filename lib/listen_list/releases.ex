@@ -71,14 +71,15 @@ defmodule ListenList.Releases do
   # not end the list while older releases exist; other callers (e.g. the weekly
   # email) keep the strict behaviour with the default of 0.
   def list_top_releases_grouped_by_period(start_date, period, opts) do
-    defaults = [min_per_period: 4, scan_windows: 0]
+    opts = Keyword.merge([min_per_period: 4, scan_windows: 0], opts)
 
-    [
-      min_per_period: min_per_period,
-      max_per_period: max_per_period,
-      max_periods: max_periods,
-      scan_windows: scan_windows
-    ] = Keyword.merge(defaults, opts)
+    # Read the options by key: a keyword-list pattern would depend on the
+    # order `Keyword.merge/2` happens to produce for the keys a caller passes,
+    # which is how a caller that omits one could stop matching at all.
+    min_per_period = Keyword.fetch!(opts, :min_per_period)
+    max_per_period = Keyword.fetch!(opts, :max_per_period)
+    max_periods = Keyword.fetch!(opts, :max_periods)
+    scan_windows = Keyword.fetch!(opts, :scan_windows)
 
     if min_per_period > max_per_period do
       raise ArgumentError, "min_per_period must not be greater than max_per_period"
@@ -111,6 +112,37 @@ defmodule ListenList.Releases do
     end)
     |> Enum.reverse()
   end
+
+  @doc """
+  Fetches the window of periods ending at `end_date` and classifies the result
+  against the periods already on screen (`window`, newest first).
+
+  Returns a map with:
+
+  * `:periods` — the fetched period blocks, newest first
+  * `:ends` — the period end dates of those blocks
+  * `:new_ends` — the subset that `window` does not hold. Empty means the fetch
+    found nothing new in that direction: the feed has reached its end there,
+    and re-streaming would only duplicate what is already on screen.
+
+  Options are passed through to `list_top_releases_grouped_by_period/3`.
+  """
+  def fetch_period_window(end_date, period, window, opts) do
+    opts =
+      Keyword.merge([min_per_period: 4, max_per_period: 5, scan_windows: 0], opts)
+
+    periods = list_top_releases_grouped_by_period(to_datetime(end_date), period, opts)
+
+    ends = Enum.map(periods, & &1.period_end)
+
+    %{periods: periods, ends: ends, new_ends: Enum.reject(ends, &(&1 in window))}
+  end
+
+  # Window boundaries travel as period end dates; the release queries compare
+  # against a :utc_datetime_usec column, so they need a DateTime.
+  defp to_datetime(%DateTime{} = date_time), do: date_time
+
+  defp to_datetime(%Date{} = date), do: DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
 
   @doc """
   Gets a single release.

@@ -96,7 +96,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
     if socket.assigns.end_of_releases? or window == [] do
       {:noreply, socket}
     else
-      end_date = Timex.shift(List.last(window), [{period_unit(period), -1}])
+      end_date = Timex.shift(List.last(window), [{Time.period_unit(period), -1}])
       {:noreply, socket |> load_periods(end_date, :append) |> sync_cursor()}
     end
   end
@@ -109,7 +109,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
     if socket.assigns.start_of_releases? or window == [] do
       {:noreply, socket}
     else
-      end_date = Timex.shift(List.first(window), [{period_unit(period), max_periods}])
+      end_date = Timex.shift(List.first(window), [{Time.period_unit(period), max_periods}])
       {:noreply, socket |> load_periods(end_date, :prepend) |> sync_cursor()}
     end
   end
@@ -152,10 +152,10 @@ defmodule ListenListWeb.ReleaseLive.Index do
     end
   end
 
-  # Fetches the period window ending at `end_date` and streams it, keeping the
-  # window bookkeeping in sync with what the stream actually holds: a negative
-  # limit prunes the top of the container (after an append), a positive one
-  # prunes the bottom (after a prepend).
+  # Fetches a period window and streams it, keeping the window bookkeeping in
+  # sync with what the stream actually holds: a negative limit prunes the top of
+  # the container (after an append), a positive one prunes the bottom (after a
+  # prepend).
   defp load_periods(socket, end_date, direction) do
     %{
       selected_period: period,
@@ -165,19 +165,19 @@ defmodule ListenListWeb.ReleaseLive.Index do
       window: window
     } = socket.assigns
 
-    periods =
-      Releases.list_top_releases_grouped_by_period(to_datetime(end_date), period,
-        max_per_period: max_per_period,
-        max_periods:
-          if(direction == :replace, do: socket.assigns.restore_count, else: max_periods),
-        # A quiet stretch of periods should not end the feed: keep looking a
-        # bounded number of windows further back for qualifying periods.
-        scan_windows: @scan_windows
-      )
+    fetch_opts = [
+      max_per_period: max_per_period,
+      # Restoring a cursor fetches three windows so the rebuilt document has
+      # the height it had when the position was stored.
+      max_periods: if(direction == :replace, do: socket.assigns.restore_count, else: max_periods),
+      # A quiet stretch of periods should not end the feed: keep looking a
+      # bounded number of windows further back for qualifying periods.
+      scan_windows: @scan_windows
+    ]
 
-    ends = Enum.map(periods, & &1.period_end)
+    fetch = Releases.fetch_period_window(end_date, period, window, fetch_opts)
 
-    case {direction, periods} do
+    case {direction, fetch.periods} do
       {:replace, []} ->
         socket
         |> assign(
@@ -191,16 +191,16 @@ defmodule ListenListWeb.ReleaseLive.Index do
       {:replace, _} ->
         socket
         |> assign(
-          window: ends,
-          window_cursor: List.first(ends),
+          window: fetch.ends,
+          window_cursor: List.first(fetch.ends),
           # The scan started at the latest period, so anything newer than the
           # window simply has no qualifying releases: there is nothing above.
           start_of_releases?:
-            newest_loaded?(ends, latest_period) or
+            newest_loaded?(fetch.ends, latest_period) or
               Date.compare(end_date, latest_period) != :lt,
           end_of_releases?: false
         )
-        |> stream(:releases, periods, reset: true, at: -1, limit: -@window_periods)
+        |> stream(:releases, fetch.periods, reset: true, at: -1, limit: -@window_periods)
 
       {:append, []} ->
         assign(socket, end_of_releases?: true)
@@ -209,23 +209,31 @@ defmodule ListenListWeb.ReleaseLive.Index do
         assign(socket, start_of_releases?: true)
 
       {:append, _} ->
-        if new_periods(ends, window) == [] do
+        if fetch.new_ends == [] do
           assign(socket, end_of_releases?: true)
         else
-          append_periods(socket, window, ends, periods, latest_period)
+          extend_window(socket, :append, fetch.ends, fetch.periods)
         end
 
       {:prepend, _} ->
-        if new_periods(ends, window) == [] do
+        if fetch.new_ends == [] do
           assign(socket, start_of_releases?: true)
         else
-          prepend_periods(socket, window, ends, periods, latest_period)
+          extend_window(socket, :prepend, fetch.ends, fetch.periods)
         end
     end
   end
 
-  defp append_periods(socket, window, ends, periods, latest_period) do
-    window = Enum.take(window ++ ends, -@window_periods)
+  # Keeps at most @window_periods blocks — the stream limit trims the same
+  # blocks from the DOM, so the window and the page stay in sync.
+  defp extend_window(socket, direction, ends, periods) do
+    %{window: window, latest_period: latest_period} = socket.assigns
+
+    window =
+      case direction do
+        :append -> Enum.take(window ++ ends, -@window_periods)
+        :prepend -> Enum.take(ends ++ window, @window_periods)
+      end
 
     socket
     |> assign(
@@ -234,26 +242,14 @@ defmodule ListenListWeb.ReleaseLive.Index do
       start_of_releases?: newest_loaded?(window, latest_period),
       end_of_releases?: false
     )
-    |> stream(:releases, periods, at: -1, limit: -@window_periods)
+    |> stream_window(direction, periods)
   end
 
-  defp prepend_periods(socket, window, ends, periods, latest_period) do
-    window = Enum.take(ends ++ window, @window_periods)
+  defp stream_window(socket, :append, periods),
+    do: stream(socket, :releases, periods, at: -1, limit: -@window_periods)
 
-    socket
-    |> assign(
-      window: window,
-      window_cursor: List.first(window),
-      start_of_releases?: newest_loaded?(window, latest_period),
-      end_of_releases?: false
-    )
-    |> stream(:releases, Enum.reverse(periods), at: 0, limit: @window_periods)
-  end
-
-  # Periods the fetch added that the window does not hold yet. Empty means the
-  # fetch overlapped what is already on screen (a stretch with no data), so the
-  # feed has reached that end instead of loading the same blocks again.
-  defp new_periods(ends, window), do: Enum.reject(ends, &(&1 in window))
+  defp stream_window(socket, :prepend, periods),
+    do: stream(socket, :releases, Enum.reverse(periods), at: 0, limit: @window_periods)
 
   # The URL describes the window we already hold when it names its top, or when
   # it names nothing and we are already at the newest periods.
@@ -296,11 +292,4 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
   defp newest_loaded?([newest | _], latest_period),
     do: Date.compare(newest, latest_period) != :lt
-
-  defp period_unit(period), do: String.to_atom("#{period}s")
-
-  # Window boundaries travel as period end dates (the release queries compare
-  # against a :utc_datetime_usec column, so they need a DateTime).
-  defp to_datetime(%DateTime{} = date_time), do: date_time
-  defp to_datetime(%Date{} = date), do: DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
 end
