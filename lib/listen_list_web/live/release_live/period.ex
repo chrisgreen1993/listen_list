@@ -2,35 +2,58 @@ defmodule ListenListWeb.ReleaseLive.Period do
   use ListenListWeb, :live_view
   alias ListenList.Releases
   alias ListenList.Subscribers
+  alias ListenList.Utils.Time
 
   # Releases fetched per page, and how many pages the stream keeps in the DOM.
   @per_page 20
   @window_pages 3
 
   @impl true
-  def mount(%{"start" => start, "end" => end_, "period" => period}, _session, socket) do
-    start_date = Timex.parse!(start, "{ISOdate}")
-    end_date = Timex.parse!(end_, "{ISOdate}")
-
+  def mount(%{"start" => _start, "end" => _end, "period" => _period}, _session, socket) do
     {:ok,
      socket
      |> assign(
-       period: String.to_atom(period),
-       start_date: start_date,
-       end_date: end_date,
+       period: nil,
+       start_date: nil,
+       end_date: nil,
+       # Pages the stream holds: the window is first_page..first_page+2.
        first_page: 1,
        last_page: 1,
+       # The window the DOM currently holds, mirrored in the URL (`page`) so a
+       # back navigation rebuilds the same window instead of starting over.
+       window_cursor: nil,
        start_of_releases?: true,
        end_of_releases?: false,
        release: nil,
        subscribe_modal?: false
-     )
-     |> load_page(1, :replace)}
+     )}
   end
 
   # Redirect home if we don't have the correct params
   def mount(_params, _session, socket) do
     {:ok, redirect(socket, to: "/")}
+  end
+
+  @impl true
+  def handle_params(%{"start" => start, "end" => end_, "period" => period} = params, _url, socket) do
+    cursor = parse_page(params["page"])
+
+    socket =
+      socket
+      |> assign(
+        period: String.to_atom(period),
+        start_date: Timex.parse!(start, "{ISOdate}"),
+        end_date: Timex.parse!(end_, "{ISOdate}")
+      )
+
+    # The cursor only mirrors the window we already hold: this is the patch our
+    # own pagination pushed, so there is nothing to load. A nil window means the
+    # window was never built (first render), which must always load.
+    if socket.assigns.window_cursor != nil and socket.assigns.window_cursor == cursor do
+      {:noreply, socket}
+    else
+      {:noreply, build_window(socket, cursor)}
+    end
   end
 
   # Older releases, appended below the window.
@@ -39,16 +62,15 @@ defmodule ListenListWeb.ReleaseLive.Period do
     if socket.assigns.end_of_releases? do
       {:noreply, socket}
     else
-      {:noreply, load_page(socket, socket.assigns.last_page + 1, :append)}
+      {:noreply, socket |> load_page(socket.assigns.last_page + 1, :append) |> sync_cursor()}
     end
   end
 
-  # Newer releases, prepended above the window. Only the pages that were
-  # dropped from the stream window are fetched again — never a page that is
-  # already on screen.
+  # Newer releases, prepended above the window. Only pages that were dropped
+  # from the window are fetched again — never one that is already on screen.
   def handle_event("prev_page", _params, socket) do
     if socket.assigns.first_page > 1 do
-      {:noreply, load_page(socket, socket.assigns.first_page - 1, :prepend)}
+      {:noreply, socket |> load_page(socket.assigns.first_page - 1, :prepend) |> sync_cursor()}
     else
       {:noreply, socket}
     end
@@ -88,29 +110,31 @@ defmodule ListenListWeb.ReleaseLive.Period do
     end
   end
 
-  # Fetches one page and streams it, keeping the page window in sync with what
-  # the stream actually holds. `first_page`/`last_page` describe the pages in
-  # the DOM (at most @window_pages of them), which is what decides whether a
-  # previous page can be loaded at all.
-  defp load_page(socket, page, :replace) do
-    case fetch_page(socket, page) do
-      [] ->
-        socket
-        |> assign(first_page: page, last_page: page, end_of_releases?: true)
-        |> stream(:releases, [], reset: true)
+  # Builds the whole stream from a cursor: the page window starting at
+  # `first_page`. Used on mount and whenever the URL asks for a different
+  # window than the one on screen (back/forward navigation, period links).
+  defp build_window(socket, first_page) do
+    first_page = max(first_page || 1, 1)
+    last_page = first_page + @window_pages - 1
 
-      releases ->
-        socket
-        |> assign(
-          first_page: page,
-          last_page: page,
-          start_of_releases?: page == 1,
-          end_of_releases?: length(releases) < @per_page
-        )
-        |> stream(:releases, releases, at: -1, limit: -stream_limit())
-    end
+    pages = Enum.map(first_page..last_page, &{&1, fetch_page(socket, &1)})
+    {_page, last_items} = List.last(pages)
+    releases = Enum.flat_map(pages, fn {_page, releases} -> releases end)
+
+    socket
+    |> assign(
+      first_page: first_page,
+      last_page: last_page,
+      window_cursor: first_page,
+      start_of_releases?: first_page == 1,
+      end_of_releases?: length(last_items) < @per_page
+    )
+    |> stream(:releases, releases, reset: true, at: -1, limit: -stream_limit())
   end
 
+  # Fetches one page and streams it, keeping the page window in sync with what
+  # the stream actually holds: a negative limit prunes the top of the container
+  # (append), a positive one prunes the bottom (prepend).
   defp load_page(socket, page, :append) do
     case fetch_page(socket, page) do
       [] ->
@@ -148,9 +172,6 @@ defmodule ListenListWeb.ReleaseLive.Period do
     )
   end
 
-  # The stream keeps at most @window_pages pages: a negative limit prunes from
-  # the top of the container after an append, a positive one prunes from the
-  # bottom after a prepend. Mirror that here so the page window stays true.
   defp trim_window(socket, direction) do
     %{first_page: first_page, last_page: last_page} = socket.assigns
 
@@ -161,6 +182,31 @@ defmodule ListenListWeb.ReleaseLive.Period do
       end
     else
       socket
+    end
+  end
+
+  # Mirror the window in the URL so a back navigation rebuilds exactly this
+  # window (and the browser can restore the scroll position). Replacing the
+  # history entry keeps one entry per page instead of one per scroll.
+  defp sync_cursor(socket) do
+    first_page = socket.assigns.first_page
+    socket = assign(socket, window_cursor: first_page)
+
+    %{period: period, start_date: start_date, end_date: end_date} = socket.assigns
+
+    push_patch(socket,
+      to:
+        ~p"/releases?period=#{period}&start=#{Time.iso_date(start_date)}&end=#{Time.iso_date(end_date)}&page=#{first_page}",
+      replace: true
+    )
+  end
+
+  defp parse_page(nil), do: nil
+
+  defp parse_page(page) when is_binary(page) do
+    case Integer.parse(page) do
+      {page, ""} when page > 0 -> page
+      _ -> nil
     end
   end
 

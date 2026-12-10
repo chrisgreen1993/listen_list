@@ -20,6 +20,12 @@ defmodule ListenListWeb.ReleaseLive.Index do
        latest_period: nil,
        # period_end dates the stream currently holds, newest first
        window: [],
+       # window top mirrored in the URL (`before`) so a back navigation
+       # rebuilds the same window instead of starting from the latest periods
+       window_cursor: nil,
+       # how many periods a :replace load fetches: one window when starting
+       # fresh, three when restoring a cursor so the document height matches
+       restore_count: @max_periods,
        start_of_releases?: true,
        end_of_releases?: false,
        release: nil,
@@ -46,15 +52,38 @@ defmodule ListenListWeb.ReleaseLive.Index do
       # queries are keyed on.
       |> DateTime.to_date()
 
-    {:noreply,
-     socket
-     |> assign(
-       selected_period: period,
-       max_per_period: max_per_period,
-       latest_period: latest_period
-     )
-     # The stream is replaced when the period changes, as all the data is new
-     |> load_periods(latest_period, :replace)}
+    cursor = parse_date(params["before"])
+    period_changed? = socket.assigns.selected_period != period
+
+    socket =
+      socket
+      |> assign(
+        selected_period: period,
+        max_per_period: max_per_period,
+        latest_period: latest_period
+      )
+
+    cond do
+      # Our own pagination pushed this URL: the window is already on screen.
+      not period_changed? and cursor_matches?(socket, cursor) ->
+        {:noreply, socket}
+
+      # A cursor from the URL: rebuild the window it describes (back/forward
+      # navigation) with three windows of history, so the document has the
+      # height it had when the browser stored the scroll position.
+      cursor != nil ->
+        {:noreply,
+         socket
+         |> assign(window_cursor: cursor, restore_count: @window_periods)
+         |> load_periods(cursor, :replace)}
+
+      # Fresh mount or period change: start at the newest periods.
+      true ->
+        {:noreply,
+         socket
+         |> assign(restore_count: @max_periods)
+         |> load_periods(latest_period, :replace)}
+    end
   end
 
   # Older periods, appended below the window.
@@ -66,7 +95,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
       {:noreply, socket}
     else
       end_date = Timex.shift(List.last(window), [{period_unit(period), -1}])
-      {:noreply, load_periods(socket, end_date, :append)}
+      {:noreply, socket |> load_periods(end_date, :append) |> sync_cursor()}
     end
   end
 
@@ -79,7 +108,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
       {:noreply, socket}
     else
       end_date = Timex.shift(List.first(window), [{period_unit(period), max_periods}])
-      {:noreply, load_periods(socket, end_date, :prepend)}
+      {:noreply, socket |> load_periods(end_date, :prepend) |> sync_cursor()}
     end
   end
 
@@ -137,7 +166,8 @@ defmodule ListenListWeb.ReleaseLive.Index do
     periods =
       Releases.list_top_releases_grouped_by_period(to_datetime(end_date), period,
         max_per_period: max_per_period,
-        max_periods: max_periods
+        max_periods:
+          if(direction == :replace, do: socket.assigns.restore_count, else: max_periods)
       )
 
     ends = Enum.map(periods, & &1.period_end)
@@ -145,13 +175,19 @@ defmodule ListenListWeb.ReleaseLive.Index do
     case {direction, periods} do
       {:replace, []} ->
         socket
-        |> assign(window: [], start_of_releases?: false, end_of_releases?: true)
+        |> assign(
+          window: [],
+          window_cursor: nil,
+          start_of_releases?: false,
+          end_of_releases?: true
+        )
         |> stream(:releases, [], reset: true)
 
       {:replace, _} ->
         socket
         |> assign(
           window: ends,
+          window_cursor: List.first(ends),
           start_of_releases?: newest_loaded?(ends, latest_period),
           end_of_releases?: false
         )
@@ -169,6 +205,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
         socket
         |> assign(
           window: window,
+          window_cursor: List.first(window),
           start_of_releases?: newest_loaded?(window, latest_period),
           end_of_releases?: false
         )
@@ -180,10 +217,47 @@ defmodule ListenListWeb.ReleaseLive.Index do
         socket
         |> assign(
           window: window,
+          window_cursor: List.first(window),
           start_of_releases?: newest_loaded?(window, latest_period),
           end_of_releases?: false
         )
         |> stream(:releases, Enum.reverse(periods), at: 0, limit: @window_periods)
+    end
+  end
+
+  # The URL describes the window we already hold when it names its top, or when
+  # it names nothing and we are already at the newest periods.
+  defp cursor_matches?(%{assigns: %{window_cursor: nil}}, _cursor), do: false
+
+  defp cursor_matches?(socket, cursor) do
+    assigns = socket.assigns
+    assigns.window_cursor == cursor or (cursor == nil and assigns.start_of_releases?)
+  end
+
+  # Mirror the window top in the URL so a back navigation rebuilds this window
+  # (and the browser can restore the scroll position). Replacing the history
+  # entry keeps one entry per page instead of one per scroll.
+  defp sync_cursor(socket) do
+    %{selected_period: period, window: window, latest_period: latest_period} = socket.assigns
+
+    socket = assign(socket, window_cursor: List.first(window))
+
+    path =
+      if newest_loaded?(window, latest_period) or window == [] do
+        ~p"/?period=#{period}"
+      else
+        ~p"/?period=#{period}&before=#{Time.iso_date(List.first(window))}"
+      end
+
+    push_patch(socket, to: path, replace: true)
+  end
+
+  defp parse_date(nil), do: nil
+
+  defp parse_date(date) when is_binary(date) do
+    case Date.from_iso8601(date) do
+      {:ok, date} -> date
+      _ -> nil
     end
   end
 
