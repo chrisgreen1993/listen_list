@@ -40,6 +40,9 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
 
   @impl Mix.Task
   def run(args) do
+    # One off task running next to the live app: don't start the scheduler, it could kick off an
+    # import or send the weekly email while this is running
+    Application.put_env(:listen_list, :enable_jobs, false)
     {:ok, _} = Application.ensure_all_started(:listen_list)
 
     batch_size = args |> Enum.at(0) |> maybe_to_integer(@default_batch_size)
