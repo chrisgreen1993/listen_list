@@ -200,7 +200,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
               Date.compare(end_date, latest_period) != :lt,
           end_of_releases?: false
         )
-        |> stream(:releases, periods, at: -1, limit: -@window_periods)
+        |> stream(:releases, periods, reset: true, at: -1, limit: -@window_periods)
 
       {:append, []} ->
         assign(socket, end_of_releases?: true)
