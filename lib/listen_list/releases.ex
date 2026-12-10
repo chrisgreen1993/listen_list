@@ -52,6 +52,12 @@ defmodule ListenList.Releases do
     Repo.all(query)
   end
 
+  @doc """
+  Returns the previous week's top releases for the weekly email, or `nil`.
+
+  `nil` means last week did not have enough releases to qualify, which is what
+  the email job treats as "nothing to send".
+  """
   def list_top_releases_for_weekly_email() do
     DateTime.utc_now()
     |> Time.end_of_release_period(:week)
@@ -62,14 +68,51 @@ defmodule ListenList.Releases do
     |> Enum.at(0)
   end
 
-  # Group releases by period (week, month, year) and return the top releases within that period
-  # as well as a start and end date.
-  #
-  # `:scan_windows` lets a caller look past stretches where a period does not
-  # qualify (fewer than `:min_per_period` releases): the scan walks that many
-  # extra windows back before giving up. The feed uses it so a quiet month does
-  # not end the list while older releases exist; other callers (e.g. the weekly
-  # email) keep the strict behaviour with the default of 0.
+  @doc """
+  Returns the top qualifying periods around `start_date`, newest period first.
+
+  Each period is a map with its bounds and its best releases:
+
+      [
+        %{
+          period_type: :week | :month | :year,
+          period_start: ~D[2020-01-02],
+          period_end: ~D[2020-01-09],
+          releases: [%Release{}, ...]
+        },
+        ...
+      ]
+
+  `period_end` identifies a period: the feed uses it as the stream `dom_id` and
+  as its paging cursor.
+
+  Only periods with at least `:min_per_period` releases are returned, so the
+  list is empty when releases exist but no single period has enough of them.
+  It holds at most `max_periods` periods, newest first; the newest one ends at
+  `start_date`.
+
+  ## Options
+
+    * `:max_per_period` (required) — how many releases to keep per period, best
+      by score first
+    * `:max_periods` (required) — how many periods to return at most
+    * `:min_per_period` — releases a period needs to be returned, defaults to 4
+    * `:scan_windows` — how many extra windows to scan through when periods do
+      not qualify, defaults to 0. The feed passes 2 so a few quiet weeks do not
+      end the list while older releases exist; the weekly email keeps the
+      strict default so it only ever looks at its own week.
+
+  ## Examples
+
+      # The current week's best five releases, or [] if fewer than four qualify.
+      Releases.list_top_releases_grouped_by_period(
+        ListenList.Utils.Time.end_of_release_period(DateTime.utc_now(), :week),
+        :week,
+        max_per_period: 5,
+        max_periods: 1
+      )
+
+  """
   def list_top_releases_grouped_by_period(start_date, period, opts) do
     opts = Keyword.merge([min_per_period: 4, scan_windows: 0], opts)
 
@@ -125,7 +168,8 @@ defmodule ListenList.Releases do
     found nothing new in that direction: the feed has reached its end there,
     and re-streaming would only duplicate what is already on screen.
 
-  Options are passed through to `list_top_releases_grouped_by_period/3`.
+  Options are passed to `list_top_releases_grouped_by_period/3`; the required
+  ones (`:max_per_period`, `:max_periods`) default to a feed-sized window here.
   """
   def fetch_period_window(end_date, period, window, opts) do
     opts =
