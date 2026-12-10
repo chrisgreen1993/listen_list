@@ -10,7 +10,10 @@
   id="feed"
   data-phx-hook="InfiniteScroll"
   data-next={!@end_of_releases? && "next_page"}
+  data-prev={@first_page > 1 && "prev_page"}
 >
+  <div :if={@first_page > 1} data-role="top-sentinel" class="h-px"></div>
+
   <div
     id="releases"
     phx-update="stream"
@@ -24,7 +27,7 @@
     />
   </div>
 
-  <div data-role="bottom-sentinel"></div>
+  <div data-role="bottom-sentinel" class="h-px"></div>
 </div>
 
 <.subscribe_modal
