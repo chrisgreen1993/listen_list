@@ -11,6 +11,20 @@ defmodule ListenList.Utils.Time do
     |> Timex.shift([{String.to_atom("#{period}s"), 1}])
   end
 
+  # Formats a date-like value as an ISO date, which is what the release URLs
+  # and the pagination cursor params use.
+  def iso_date(%Date{} = date), do: Date.to_iso8601(date)
+
+  def iso_date(%DateTime{} = date_time),
+    do: date_time |> DateTime.to_date() |> Date.to_iso8601()
+
+  def iso_date(%NaiveDateTime{} = naive_date_time),
+    do: naive_date_time |> NaiveDateTime.to_date() |> Date.to_iso8601()
+
+  # The shift unit for a period, for date arithmetic like
+  # `Timex.shift(date, [{period_unit(:week), -5}])`.
+  def period_unit(period), do: String.to_atom("#{period}s")
+
   # Generate a list of past intervals for a period (:week, :month, :year)
   # starting from the given start_date_time.
   def past_intervals_for_period(start_date_time, period, num_periods) do

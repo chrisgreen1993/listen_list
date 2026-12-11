@@ -2,24 +2,31 @@ defmodule ListenListWeb.ReleaseLive.Period do
   use ListenListWeb, :live_view
   alias ListenList.Releases
   alias ListenList.Subscribers
+  alias ListenList.Utils.Time
+
+  # Releases fetched per page, and how many pages the stream keeps in the DOM.
+  @per_page 20
+  @window_pages 3
 
   @impl true
-  def mount(%{"start" => start, "end" => end_, "period" => period}, _session, socket) do
-    start_date = Timex.parse!(start, "{ISOdate}")
-    end_date = Timex.parse!(end_, "{ISOdate}")
-
+  def mount(%{"start" => _start, "end" => _end, "period" => _period}, _session, socket) do
     {:ok,
      socket
      |> assign(
-       period: String.to_atom(period),
-       start_date: start_date,
-       end_date: end_date,
-       page: 1,
-       per_page: 20,
+       period: nil,
+       start_date: nil,
+       end_date: nil,
+       # Pages the stream holds: the window is first_page..first_page+2.
+       first_page: 1,
+       last_page: 1,
+       # The window the DOM currently holds, mirrored in the URL (`page`) so a
+       # back navigation rebuilds the same window instead of starting over.
+       window_cursor: nil,
+       start_of_releases?: true,
+       end_of_releases?: false,
        release: nil,
        subscribe_modal?: false
-     )
-     |> paginate_releases(1)}
+     )}
   end
 
   # Redirect home if we don't have the correct params
@@ -27,57 +34,52 @@ defmodule ListenListWeb.ReleaseLive.Period do
     {:ok, redirect(socket, to: "/")}
   end
 
-  defp paginate_releases(socket, new_page) when new_page >= 1 do
-    %{per_page: per_page, page: cur_page, start_date: start_date, end_date: end_date} =
-      socket.assigns
+  @impl true
+  def handle_params(%{"start" => start, "end" => end_, "period" => period} = params, _url, socket) do
+    cursor = parse_page(params["page"])
 
-    releases =
-      Releases.list_releases_for_period(
-        start_date,
-        end_date,
-        per_page,
-        (new_page - 1) * per_page
-      )
+    bounds = %{
+      period: String.to_atom(period),
+      start_date: Timex.parse!(start, "{ISOdate}"),
+      end_date: Timex.parse!(end_, "{ISOdate}")
+    }
 
-    # Number of releases the stream keeps around in the DOM
-    stream_limit = per_page * 3
-
-    {releases, at, limit} =
-      if new_page >= cur_page do
-        {releases, -1, stream_limit * -1}
-      else
-        {Enum.reverse(releases), 0, stream_limit}
-      end
-
-    case releases do
-      [] ->
-        socket
-        # Ensure the stream exists so the template can render an empty list
-        |> stream(:releases, [])
-        |> assign(end_of_releases?: at == -1)
-
-      [_ | _] = releases ->
-        socket
-        |> assign(end_of_releases?: false)
-        |> assign(:page, new_page)
-        |> stream(:releases, releases, at: at, limit: limit)
+    # The cursor only mirrors the window we already hold: this is the patch our
+    # own pagination pushed, so there is nothing to load. Anything else — a
+    # window that was never built, or one for different bounds — is rebuilt, or
+    # the new heading would be rendered on top of the previous period's cards.
+    if same_window?(socket, bounds, cursor) do
+      {:noreply, socket}
+    else
+      {:noreply, socket |> assign(bounds) |> build_window(cursor)}
     end
   end
 
+  defp same_window?(socket, bounds, cursor) do
+    assigns = socket.assigns
+
+    assigns.window_cursor != nil and
+      assigns.window_cursor == cursor and
+      assigns.period == bounds.period and
+      assigns.start_date == bounds.start_date and
+      assigns.end_date == bounds.end_date
+  end
+
+  # Older releases, appended below the window.
   @impl true
-  def handle_event("next_page", _, socket) do
-    {:noreply, paginate_releases(socket, socket.assigns.page + 1)}
+  def handle_event("next_page", _params, socket) do
+    if socket.assigns.end_of_releases? do
+      {:noreply, socket}
+    else
+      {:noreply, socket |> load_page(socket.assigns.last_page + 1, :append) |> sync_cursor()}
+    end
   end
 
-  # If the user immediately returns the scrollbar to the top we
-  # reset to the first page
-  def handle_event("prev_page", %{"_overran" => true}, socket) do
-    {:noreply, paginate_releases(socket, 1)}
-  end
-
-  def handle_event("prev_page", _, socket) do
-    if socket.assigns.page > 1 do
-      {:noreply, paginate_releases(socket, socket.assigns.page - 1)}
+  # Newer releases, prepended above the window. Only pages that were dropped
+  # from the window are fetched again — never one that is already on screen.
+  def handle_event("prev_page", _params, socket) do
+    if socket.assigns.first_page > 1 do
+      {:noreply, socket |> load_page(socket.assigns.first_page - 1, :prepend) |> sync_cursor()}
     else
       {:noreply, socket}
     end
@@ -116,4 +118,106 @@ defmodule ListenListWeb.ReleaseLive.Period do
          put_flash(socket, :error, "Looks like something went wrong, please try again.")}
     end
   end
+
+  # Builds the whole stream from a cursor: the page window starting at
+  # `first_page`. Used on mount and whenever the URL asks for a different
+  # window than the one on screen (back/forward navigation, period links).
+  defp build_window(socket, first_page) do
+    first_page = max(first_page || 1, 1)
+    last_page = first_page + @window_pages - 1
+
+    pages = Enum.map(first_page..last_page, &{&1, fetch_page(socket, &1)})
+    {_page, last_items} = List.last(pages)
+    releases = Enum.flat_map(pages, fn {_page, releases} -> releases end)
+
+    socket
+    |> assign(
+      first_page: first_page,
+      last_page: last_page,
+      window_cursor: first_page,
+      start_of_releases?: first_page == 1,
+      end_of_releases?: length(last_items) < @per_page
+    )
+    |> stream(:releases, releases, reset: true, at: -1, limit: -stream_limit())
+  end
+
+  # Fetches one page and streams it, keeping the page window in sync with what
+  # the stream actually holds: a negative limit prunes the top of the container
+  # (append), a positive one prunes the bottom (prepend).
+  defp load_page(socket, page, :append) do
+    case fetch_page(socket, page) do
+      [] ->
+        assign(socket, end_of_releases?: true)
+
+      releases ->
+        socket
+        |> assign(last_page: page, end_of_releases?: length(releases) < @per_page)
+        |> trim_window(:append)
+        |> stream(:releases, releases, at: -1, limit: -stream_limit())
+    end
+  end
+
+  defp load_page(socket, page, :prepend) do
+    case fetch_page(socket, page) do
+      [] ->
+        assign(socket, start_of_releases?: true)
+
+      releases ->
+        socket
+        |> assign(first_page: page, start_of_releases?: page == 1)
+        |> trim_window(:prepend)
+        |> stream(:releases, Enum.reverse(releases), at: 0, limit: stream_limit())
+    end
+  end
+
+  defp fetch_page(socket, page) do
+    %{start_date: start_date, end_date: end_date} = socket.assigns
+
+    Releases.list_releases_for_period(
+      start_date,
+      end_date,
+      @per_page,
+      (page - 1) * @per_page
+    )
+  end
+
+  defp trim_window(socket, direction) do
+    %{first_page: first_page, last_page: last_page} = socket.assigns
+
+    if last_page - first_page + 1 > @window_pages do
+      case direction do
+        :append -> assign(socket, first_page: first_page + 1)
+        :prepend -> assign(socket, last_page: last_page - 1)
+      end
+    else
+      socket
+    end
+  end
+
+  # Mirror the window in the URL so a back navigation rebuilds exactly this
+  # window (and the browser can restore the scroll position). Replacing the
+  # history entry keeps one entry per page instead of one per scroll.
+  defp sync_cursor(socket) do
+    first_page = socket.assigns.first_page
+    socket = assign(socket, window_cursor: first_page)
+
+    %{period: period, start_date: start_date, end_date: end_date} = socket.assigns
+
+    push_patch(socket,
+      to:
+        ~p"/releases?period=#{period}&start=#{Time.iso_date(start_date)}&end=#{Time.iso_date(end_date)}&page=#{first_page}",
+      replace: true
+    )
+  end
+
+  defp parse_page(nil), do: nil
+
+  defp parse_page(page) when is_binary(page) do
+    case Integer.parse(page) do
+      {page, ""} when page > 0 -> page
+      _ -> nil
+    end
+  end
+
+  defp stream_limit, do: @per_page * @window_pages
 end

@@ -52,6 +52,12 @@ defmodule ListenList.Releases do
     Repo.all(query)
   end
 
+  @doc """
+  Returns the previous week's top releases for the weekly email, or `nil`.
+
+  `nil` means last week did not have enough releases to qualify, which is what
+  the email job treats as "nothing to send".
+  """
   def list_top_releases_for_weekly_email() do
     DateTime.utc_now()
     |> Time.end_of_release_period(:week)
@@ -62,34 +68,167 @@ defmodule ListenList.Releases do
     |> Enum.at(0)
   end
 
-  # Group releases by period (week, month, year) and return the top releases within that period
-  # as well as a start and end date.
-  def list_top_releases_grouped_by_period(start_date, period, opts) do
-    defaults = [min_per_period: 4]
+  @doc """
+  Returns the top qualifying periods around `start_date`, newest period first.
 
-    [min_per_period: min_per_period, max_per_period: max_per_period, max_periods: max_periods] =
-      Keyword.merge(defaults, opts)
+  Each period is a map with its bounds and its best releases:
+
+      [
+        %{
+          period_type: :week | :month | :year,
+          period_start: ~D[2020-01-02],
+          period_end: ~D[2020-01-09],
+          releases: [%Release{}, ...]
+        },
+        ...
+      ]
+
+  `period_end` identifies a period: the feed uses it as the stream `dom_id` and
+  as its paging cursor.
+
+  Only periods with at least `:min_per_period` releases are returned, so the
+  list is empty when releases exist but no single period has enough of them.
+  It holds at most `max_periods` periods, newest first; the newest one ends at
+  `start_date`.
+
+  ## Options
+
+    * `:max_per_period` (required) — how many releases to keep per period, best
+      by score first
+    * `:max_periods` (required) — how many periods to return at most
+    * `:min_per_period` — releases a period needs to be returned, defaults to 4
+    * `:scan_windows` — how many extra windows to scan through when periods do
+      not qualify, defaults to 0. The feed passes 2 so a few quiet weeks do not
+      end the list while older releases exist; the weekly email keeps the
+      strict default so it only ever looks at its own week.
+
+  ## Examples
+
+      # The current week's best five releases, or [] if fewer than four qualify.
+      Releases.list_top_releases_grouped_by_period(
+        ListenList.Utils.Time.end_of_release_period(DateTime.utc_now(), :week),
+        :week,
+        max_per_period: 5,
+        max_periods: 1
+      )
+
+  """
+  def list_top_releases_grouped_by_period(start_date, period, opts) do
+    opts = Keyword.merge([min_per_period: 4, scan_windows: 0], opts)
+
+    # Read the options by key: a keyword-list pattern would depend on the
+    # order `Keyword.merge/2` happens to produce for the keys a caller passes,
+    # which is how a caller that omits one could stop matching at all.
+    min_per_period = Keyword.fetch!(opts, :min_per_period)
+    max_per_period = Keyword.fetch!(opts, :max_per_period)
+    max_periods = Keyword.fetch!(opts, :max_periods)
+    scan_windows = Keyword.fetch!(opts, :scan_windows)
 
     if min_per_period > max_per_period do
       raise ArgumentError, "min_per_period must not be greater than max_per_period"
     end
 
-    Time.past_intervals_for_period(start_date, period, max_periods)
-    |> Enum.map(fn %{start_date: start_date, end_date: end_date} ->
-      releases = list_releases_for_period(start_date, end_date, max_per_period)
+    intervals =
+      start_date
+      |> Time.past_intervals_for_period(period, max_periods * (scan_windows + 1))
+      |> Enum.with_index()
+      |> Enum.map(fn {%{start_date: start_date, end_date: end_date}, index} ->
+        %{index: index, start_date: start_date, end_date: end_date}
+      end)
 
-      %{
-        period_type: period,
-        period_start: DateTime.to_date(start_date),
-        period_end: DateTime.to_date(end_date),
-        releases: releases
-      }
+    # Fetch in window-sized batches. Dense feeds need just one query; sparse
+    # feeds use at most scan_windows + 1 queries, rather than one per period.
+    intervals
+    |> Enum.chunk_every(max_periods)
+    |> Enum.reduce_while([], fn batch, periods ->
+      releases_by_index = fetch_releases_for_intervals(batch, max_per_period)
+
+      periods =
+        Enum.reduce_while(batch, periods, fn interval, periods ->
+          releases = Map.get(releases_by_index, interval.index, [])
+
+          if length(releases) >= min_per_period do
+            periods = [
+              %{
+                period_type: period,
+                period_start: DateTime.to_date(interval.start_date),
+                period_end: DateTime.to_date(interval.end_date),
+                releases: releases
+              }
+              | periods
+            ]
+
+            if length(periods) >= max_periods, do: {:halt, periods}, else: {:cont, periods}
+          else
+            {:cont, periods}
+          end
+        end)
+
+      if length(periods) >= max_periods, do: {:halt, periods}, else: {:cont, periods}
     end)
-    |> Enum.filter(fn %{releases: releases} ->
-      # only return periods with enough releases
-      length(releases) >= min_per_period
-    end)
+    |> Enum.reverse()
   end
+
+  # One round trip per batch. The lateral subquery applies the score/id
+  # ordering and limit separately to each interval, so a sparse scan never
+  # transfers every release from those weeks to the application.
+  defp fetch_releases_for_intervals(intervals, max_per_period) do
+    releases =
+      from r in Release,
+        select: [:id, :thumbnail_url, :artist, :album, :score, :post_url, :url, :post_created_at],
+        where: r.import_status in [:manual, :auto],
+        where: r.post_created_at >= parent_as(:interval).start_date,
+        where: r.post_created_at < parent_as(:interval).end_date,
+        order_by: [desc: r.score, asc: r.id],
+        limit: ^max_per_period
+
+    from(
+      i in values(intervals, %{
+        index: :integer,
+        start_date: :utc_datetime_usec,
+        end_date: :utc_datetime_usec
+      }),
+      as: :interval,
+      inner_lateral_join: r in subquery(releases),
+      on: true,
+      select: {i.index, r},
+      order_by: [asc: i.index, desc: r.score, asc: r.id]
+    )
+    |> Repo.all()
+    |> Enum.group_by(fn {index, _release} -> index end, fn {_index, release} -> release end)
+  end
+
+  @doc """
+  Fetches the window of periods ending at `end_date` and classifies the result
+  against the periods already on screen (`window`, newest first).
+
+  Returns a map with:
+
+  * `:periods` — the fetched period blocks, newest first
+  * `:ends` — the period end dates of those blocks
+  * `:new_ends` — the subset that `window` does not hold. Empty means the fetch
+    found nothing new in that direction: the feed has reached its end there,
+    and re-streaming would only duplicate what is already on screen.
+
+  Options are passed to `list_top_releases_grouped_by_period/3`; the required
+  ones (`:max_per_period`, `:max_periods`) default to a feed-sized window here.
+  """
+  def fetch_period_window(end_date, period, window, opts) do
+    opts =
+      Keyword.merge([min_per_period: 4, max_per_period: 5, scan_windows: 0], opts)
+
+    periods = list_top_releases_grouped_by_period(to_datetime(end_date), period, opts)
+
+    ends = Enum.map(periods, & &1.period_end)
+
+    %{periods: periods, ends: ends, new_ends: Enum.reject(ends, &(&1 in window))}
+  end
+
+  # Window boundaries travel as period end dates; the release queries compare
+  # against a :utc_datetime_usec column, so they need a DateTime.
+  defp to_datetime(%DateTime{} = date_time), do: date_time
+
+  defp to_datetime(%Date{} = date), do: DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
 
   @doc """
   Gets a single release.

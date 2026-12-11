@@ -1,9 +1,146 @@
 defmodule ListenListWeb.ReleaseLive.IndexTest do
   use ListenListWeb.ConnCase
 
+  import ListenList.ReleasesFixtures
+
+  alias ListenList.Utils.Time
+
+  defp latest_week_end do
+    DateTime.utc_now() |> Time.end_of_release_period(:week) |> DateTime.to_date()
+  end
+
+  # The end date of the week `weeks_ago` weeks before the current one, which is
+  # what the period blocks are keyed on.
+  defp week_end(weeks_ago) do
+    latest_week_end() |> Timex.shift(weeks: -weeks_ago)
+  end
+
+  defp period_block(weeks_ago), do: "#releases-#{Date.to_iso8601(week_end(weeks_ago))}"
+
+  defp create_week(weeks_ago, count) do
+    start_date = week_end(weeks_ago) |> Timex.shift(weeks: -1) |> Date.add(1)
+
+    for i <- 1..count do
+      release_fixture(%{
+        reddit_id: "index-test-#{weeks_ago}-#{i}",
+        artist: "Artist #{weeks_ago}-#{i}",
+        score: 1_000 - i,
+        post_created_at: DateTime.new!(start_date, ~T[12:00:00], "Etc/UTC")
+      })
+    end
+  end
+
   test "renders the index page when the current period has no releases", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/")
 
     assert html =~ "Send me new music"
+  end
+
+  test "shows the newest periods and no previous cursor", %{conn: conn} do
+    create_week(0, 6)
+    create_week(1, 6)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, period_block(0))
+    assert has_element?(view, period_block(1))
+    assert has_element?(view, "#feed[data-next=next_periods]")
+    refute has_element?(view, "#feed[data-prev]")
+  end
+
+  test "skips weeks without enough releases", %{conn: conn} do
+    create_week(0, 6)
+    create_week(1, 6)
+    # A quiet stretch: two releases is below the minimum per period.
+    create_week(2, 2)
+    create_week(3, 6)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, period_block(0))
+    assert has_element?(view, period_block(1))
+    refute has_element?(view, period_block(2))
+    # ... and the feed keeps going past it instead of ending there.
+    assert has_element?(view, period_block(3))
+  end
+
+  test "appends older periods and mirrors the window in the URL", %{conn: conn} do
+    for weeks_ago <- 0..19, do: create_week(weeks_ago, 5)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, period_block(0))
+    refute has_element?(view, period_block(19))
+
+    # Three windows of five periods fill the stream limit of fifteen.
+    for _ <- 1..3, do: render_click(view, "next_periods")
+
+    assert has_element?(view, period_block(19))
+    # The newest blocks were trimmed, so the window is no longer at the newest
+    # end and the URL has to describe where it starts.
+    refute has_element?(view, period_block(0))
+    assert_patch(view, ~p"/?period=week&before=#{Date.to_iso8601(week_end(5))}")
+  end
+
+  test "keeps the window in step with the page when an up-load scans over a gap", %{conn: conn} do
+    # 3, 5 and 7 are the only qualifying periods above the dense run, so an
+    # up-load from the top of that run scans through the gaps and into periods
+    # that are already rendered.
+    for weeks_ago <- [3, 5, 7] ++ Enum.to_list(10..19), do: create_week(weeks_ago, 5)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/?period=week&before=#{Date.to_iso8601(week_end(10))}")
+
+    assert has_element?(view, period_block(10))
+    assert has_element?(view, period_block(19))
+    refute has_element?(view, period_block(7))
+
+    # Older releases arriving while the reader is scrolled down.
+    for weeks_ago <- 20..24, do: create_week(weeks_ago, 5)
+
+    render_click(view, "prev_periods")
+    assert has_element?(view, period_block(7))
+
+    render_click(view, "prev_periods")
+    assert has_element?(view, period_block(3))
+
+    # Back down: the window is capped at fifteen periods, so the three sparse
+    # periods are trimmed and the cursor names the new top of the page.
+    render_click(view, "next_periods")
+
+    refute has_element?(view, period_block(3))
+    refute has_element?(view, period_block(7))
+    assert has_element?(view, period_block(10))
+    assert has_element?(view, period_block(24))
+    assert_patch(view, ~p"/?period=week&before=#{Date.to_iso8601(week_end(10))}")
+  end
+
+  test "rebuilds the window from the before cursor", %{conn: conn} do
+    for weeks_ago <- 0..19, do: create_week(weeks_ago, 5)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/?period=week&before=#{Date.to_iso8601(week_end(10))}")
+
+    # The window starts at the cursor and holds the older periods.
+    assert has_element?(view, period_block(10))
+    assert has_element?(view, period_block(19))
+    refute has_element?(view, period_block(0))
+    # There is newer content above, so more can be loaded upwards.
+    assert has_element?(view, "#feed[data-prev=prev_periods]")
+  end
+
+  test "changing the period replaces the feed", %{conn: conn} do
+    create_week(0, 6)
+    create_week(1, 6)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, period_block(0))
+
+    render_change(view, "change_period", %{"period" => "month"})
+
+    assert_patch(view, ~p"/?period=month")
+    refute has_element?(view, period_block(0))
+    assert has_element?(view, "#feed[data-next=next_periods]")
   end
 end

@@ -15,33 +15,41 @@
 </form>
 
 <div
-  id="releases"
-  phx-update="stream"
-  phx-viewport-top={!@start_of_releases? && "prev_periods"}
-  phx-viewport-bottom={!@end_of_releases? && "next_periods"}
-  phx-page-loading
-  class={[
-    !@start_of_releases? && "pt-[calc(200vh)]",
-    !@end_of_releases? && "pb-[calc(200vh)]"
-  ]}
+  id="feed"
+  data-phx-hook="InfiniteScroll"
+  data-next={!@end_of_releases? && "next_periods"}
+  data-prev={!@start_of_releases? && "prev_periods"}
 >
-  <div
-    :for={
-      {dom_id, %{period_start: period_start, period_end: period_end, releases: releases}} <-
-        @streams.releases
-    }
-    id={dom_id}
-  >
-    <.period_header
-      period={@selected_period}
-      period_start_date={period_start}
-      period_end_date={period_end}
-      view_all_link?
-    />
+  <div :if={!@start_of_releases?} data-role="top-sentinel" class="h-px"></div>
 
-    <div class="py-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-      <.release_card :for={release <- releases} release={release} on_click="show_release_modal" />
+  <div id="releases" phx-update="stream">
+    <div
+      :for={
+        {dom_id, %{period_start: period_start, period_end: period_end, releases: releases}} <-
+          @streams.releases
+      }
+      id={dom_id}
+    >
+      <.period_header
+        period={@selected_period}
+        period_start_date={period_start}
+        period_end_date={period_end}
+        view_all_link?
+      />
+
+      <div class="py-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        <.release_card :for={release <- releases} release={release} on_click="show_release_modal" />
+      </div>
     </div>
+  </div>
+
+  <div data-role="bottom-sentinel" class="h-px"></div>
+
+  <div
+    data-role="loading"
+    class="pointer-events-none fixed bottom-6 left-1/2 z-10 hidden -translate-x-1/2 rounded-full bg-white px-4 py-2 text-sm shadow-lg ring-1 ring-black/5"
+  >
+    Loading…
   </div>
 </div>
 

@@ -7,23 +7,34 @@
 <.period_header period={@period} period_start_date={@start_date} period_end_date={@end_date} />
 
 <div
-  id="releases"
-  phx-update="stream"
-  phx-viewport-top={@page > 1 && "prev_page"}
-  phx-viewport-bottom={!@end_of_releases? && "next_page"}
-  phx-page-loading
-  class={[
-    "py-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4",
-    !@end_of_releases? && "pb-[calc(200vh)]",
-    @page > 1 && "pt-[calc(200vh)]"
-  ]}
+  id="feed"
+  data-phx-hook="InfiniteScroll"
+  data-next={!@end_of_releases? && "next_page"}
+  data-prev={@first_page > 1 && "prev_page"}
 >
-  <.release_card
-    :for={{dom_id, release} <- @streams.releases}
-    id={dom_id}
-    release={release}
-    on_click="show_release_modal"
-  />
+  <div :if={@first_page > 1} data-role="top-sentinel" class="h-px"></div>
+
+  <div
+    id="releases"
+    phx-update="stream"
+    class="py-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"
+  >
+    <.release_card
+      :for={{dom_id, release} <- @streams.releases}
+      id={dom_id}
+      release={release}
+      on_click="show_release_modal"
+    />
+  </div>
+
+  <div data-role="bottom-sentinel" class="h-px"></div>
+
+  <div
+    data-role="loading"
+    class="pointer-events-none fixed bottom-6 left-1/2 z-10 hidden -translate-x-1/2 rounded-full bg-white px-4 py-2 text-sm shadow-lg ring-1 ring-black/5"
+  >
+    Loading…
+  </div>
 </div>
 
 <.subscribe_modal
