@@ -38,22 +38,31 @@ defmodule ListenListWeb.ReleaseLive.Period do
   def handle_params(%{"start" => start, "end" => end_, "period" => period} = params, _url, socket) do
     cursor = parse_page(params["page"])
 
-    socket =
-      socket
-      |> assign(
-        period: String.to_atom(period),
-        start_date: Timex.parse!(start, "{ISOdate}"),
-        end_date: Timex.parse!(end_, "{ISOdate}")
-      )
+    bounds = %{
+      period: String.to_atom(period),
+      start_date: Timex.parse!(start, "{ISOdate}"),
+      end_date: Timex.parse!(end_, "{ISOdate}")
+    }
 
     # The cursor only mirrors the window we already hold: this is the patch our
-    # own pagination pushed, so there is nothing to load. A nil window means the
-    # window was never built (first render), which must always load.
-    if socket.assigns.window_cursor != nil and socket.assigns.window_cursor == cursor do
+    # own pagination pushed, so there is nothing to load. Anything else — a
+    # window that was never built, or one for different bounds — is rebuilt, or
+    # the new heading would be rendered on top of the previous period's cards.
+    if same_window?(socket, bounds, cursor) do
       {:noreply, socket}
     else
-      {:noreply, build_window(socket, cursor)}
+      {:noreply, socket |> assign(bounds) |> build_window(cursor)}
     end
+  end
+
+  defp same_window?(socket, bounds, cursor) do
+    assigns = socket.assigns
+
+    assigns.window_cursor != nil and
+      assigns.window_cursor == cursor and
+      assigns.period == bounds.period and
+      assigns.start_date == bounds.start_date and
+      assigns.end_date == bounds.end_date
   end
 
   # Older releases, appended below the window.

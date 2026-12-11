@@ -14,12 +14,17 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
 
   # Creates `count` releases inside the period, highest score first so the
   # expected card order is creation order.
-  defp create_releases(count) do
+  defp create_releases(count, opts \\ []) do
+    prefix = Keyword.get(opts, :prefix, "period-test")
+
+    post_created_at =
+      Keyword.get(opts, :post_created_at, DateTime.new!(@period_start, ~T[12:00:00], "Etc/UTC"))
+
     for i <- 1..count do
       release_fixture(%{
-        reddit_id: "period-test-#{i}",
+        reddit_id: "#{prefix}-#{i}",
         score: 1_000 - i,
-        post_created_at: DateTime.new!(@period_start, ~T[12:00:00], "Etc/UTC")
+        post_created_at: post_created_at
       })
     end
   end
@@ -116,5 +121,29 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     {:ok, view, _html} = live(conn, period_path(page: "nope"))
 
     assert has_element?(view, "#releases-#{Enum.at(releases, 0).id}")
+  end
+
+  test "a patch to different bounds rebuilds the stream even with the same page", %{conn: conn} do
+    this_week = create_releases(70)
+
+    other_start = ~D[2020-01-09]
+
+    other_week =
+      create_releases(30,
+        prefix: "other-period",
+        post_created_at: DateTime.new!(other_start, ~T[12:00:00], "Etc/UTC")
+      )
+
+    {:ok, view, _html} = live(conn, period_path(page: 2))
+
+    assert has_element?(view, "#releases-#{Enum.at(this_week, 40).id}")
+
+    # Same LiveView, same `page` cursor, different period: the window on screen
+    # belongs to the old period, so it has to be rebuilt rather than kept.
+    render_patch(view, period_path(start: other_start, end: ~D[2020-01-16], page: 2))
+
+    refute has_element?(view, "#releases-#{Enum.at(this_week, 40).id}")
+    assert has_element?(view, "#releases-#{Enum.at(other_week, 25).id}")
+    refute has_element?(view, "#releases-#{Enum.at(other_week, 0).id}")
   end
 end
