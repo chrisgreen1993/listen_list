@@ -128,32 +128,74 @@ defmodule ListenList.Releases do
       raise ArgumentError, "min_per_period must not be greater than max_per_period"
     end
 
-    start_date
-    |> Time.past_intervals_for_period(period, max_periods * (scan_windows + 1))
-    |> Enum.reduce_while([], fn %{start_date: start_date, end_date: end_date}, periods ->
-      releases = list_releases_for_period(start_date, end_date, max_per_period)
+    intervals =
+      start_date
+      |> Time.past_intervals_for_period(period, max_periods * (scan_windows + 1))
+      |> Enum.with_index()
+      |> Enum.map(fn {%{start_date: start_date, end_date: end_date}, index} ->
+        %{index: index, start_date: start_date, end_date: end_date}
+      end)
 
-      if length(releases) >= min_per_period do
-        periods = [
-          %{
-            period_type: period,
-            period_start: DateTime.to_date(start_date),
-            period_end: DateTime.to_date(end_date),
-            releases: releases
-          }
-          | periods
-        ]
+    # Fetch in window-sized batches. Dense feeds need just one query; sparse
+    # feeds use at most scan_windows + 1 queries, rather than one per period.
+    intervals
+    |> Enum.chunk_every(max_periods)
+    |> Enum.reduce_while([], fn batch, periods ->
+      releases_by_index = fetch_releases_for_intervals(batch, max_per_period)
 
-        if length(periods) >= max_periods do
-          {:halt, periods}
-        else
-          {:cont, periods}
-        end
-      else
-        {:cont, periods}
-      end
+      periods =
+        Enum.reduce_while(batch, periods, fn interval, periods ->
+          releases = Map.get(releases_by_index, interval.index, [])
+
+          if length(releases) >= min_per_period do
+            periods = [
+              %{
+                period_type: period,
+                period_start: DateTime.to_date(interval.start_date),
+                period_end: DateTime.to_date(interval.end_date),
+                releases: releases
+              }
+              | periods
+            ]
+
+            if length(periods) >= max_periods, do: {:halt, periods}, else: {:cont, periods}
+          else
+            {:cont, periods}
+          end
+        end)
+
+      if length(periods) >= max_periods, do: {:halt, periods}, else: {:cont, periods}
     end)
     |> Enum.reverse()
+  end
+
+  # One round trip per batch. The lateral subquery applies the score/id
+  # ordering and limit separately to each interval, so a sparse scan never
+  # transfers every release from those weeks to the application.
+  defp fetch_releases_for_intervals(intervals, max_per_period) do
+    releases =
+      from r in Release,
+        select: [:id, :thumbnail_url, :artist, :album, :score, :post_url, :url, :post_created_at],
+        where: r.import_status in [:manual, :auto],
+        where: r.post_created_at >= parent_as(:interval).start_date,
+        where: r.post_created_at < parent_as(:interval).end_date,
+        order_by: [desc: r.score, asc: r.id],
+        limit: ^max_per_period
+
+    from(
+      i in values(intervals, %{
+        index: :integer,
+        start_date: :utc_datetime_usec,
+        end_date: :utc_datetime_usec
+      }),
+      as: :interval,
+      inner_lateral_join: r in subquery(releases),
+      on: true,
+      select: {i.index, r},
+      order_by: [asc: i.index, desc: r.score, asc: r.id]
+    )
+    |> Repo.all()
+    |> Enum.group_by(fn {index, _release} -> index end, fn {_index, release} -> release end)
   end
 
   @doc """
