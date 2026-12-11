@@ -28,11 +28,10 @@ export const InfiniteScroll = {
     // skip attaching the mutation observer.
     this.streamEl = null
     this.anchor = null
-    this.pendingDown = false
-    this.pendingUp = false
+    // One timer per direction while a load is in flight (`down` / `up`).
+    this.pending = {}
     this.boundsFrame = null
     this.syncFrame = null
-    this.pendingTimer = null
 
     // The feed keeps the viewport still itself (see onStreamPatched), so the
     // browser's scroll anchoring must be off: it would apply the same
@@ -67,7 +66,7 @@ export const InfiniteScroll = {
     window.removeEventListener("scroll", this.onScroll)
     if (this.boundsFrame) cancelAnimationFrame(this.boundsFrame)
     if (this.syncFrame) cancelAnimationFrame(this.syncFrame)
-    clearTimeout(this.pendingTimer)
+    this.clearPending()
     this.setLoading(false)
     this.mutationObserver?.disconnect()
   },
@@ -122,29 +121,38 @@ export const InfiniteScroll = {
   load(direction) {
     const event = this.el.getAttribute(direction === "down" ? "data-next" : "data-prev")
     if (!event) return
-    if (direction === "down" ? this.pendingDown : this.pendingUp) return
+    // Tracked per direction: one direction's patch must not make the other look
+    // idle, or a feed with both sentinels in range (short first page, tall
+    // viewport) pushes the second request again while it is still in flight.
+    if (this.pending[direction]) return
 
     this.refreshAnchor()
-    if (direction === "down") this.pendingDown = true
-    else this.pendingUp = true
-
     this.setLoading(true)
+    this.pending[direction] = setTimeout(() => this.settle(direction), PENDING_TIMEOUT_MS)
 
-    clearTimeout(this.pendingTimer)
-    this.pendingTimer = setTimeout(() => {
-      this.pendingDown = false
-      this.pendingUp = false
-      this.setLoading(false)
-    }, PENDING_TIMEOUT_MS)
+    // Settle from the reply rather than from the patch: a load can legitimately
+    // change nothing (the server only found periods already on screen), and the
+    // reply is always sent, so one direction can neither wedge nor clear the
+    // other.
+    this.pushEvent(event, {}, () => this.settle(direction))
+  },
 
-    // Clear the flag from the reply as well as from the patch: a load can
-    // legitimately change nothing (the server found only periods already on
-    // screen), and then no stream mutation would ever clear it.
-    this.pushEvent(event, {}, () => {
-      if (direction === "down") this.pendingDown = false
-      else this.pendingUp = false
-      if (!this.pendingDown && !this.pendingUp) this.setLoading(false)
-    })
+  // Ends one direction's load, hides the pill once nothing is in flight, and
+  // looks again: the patch may have left a sentinel within range.
+  settle(direction) {
+    const timer = this.pending[direction]
+    if (timer === undefined) return
+
+    clearTimeout(timer)
+    delete this.pending[direction]
+    if (!this.pending.down && !this.pending.up) this.setLoading(false)
+
+    this.scheduleSync()
+  },
+
+  clearPending() {
+    for (const timer of Object.values(this.pending)) clearTimeout(timer)
+    this.pending = {}
   },
 
   // The pill lives in the wrapper; the feed only toggles it, so no layout is
@@ -187,10 +195,9 @@ export const InfiniteScroll = {
       }
     }
 
-    this.pendingDown = false
-    this.pendingUp = false
-    clearTimeout(this.pendingTimer)
-    this.setLoading(false)
+    // The flags are left alone here: a patch only proves that one direction's
+    // request changed something, and the other may still be in flight. Each
+    // request settles itself from its reply.
     this.refreshAnchor()
 
     // Keep filling while a sentinel is still in range (short first page, tall
