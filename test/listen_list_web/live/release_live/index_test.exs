@@ -167,7 +167,11 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     test "renders the bandcamp player", %{conn: conn} do
       {_release, html} =
         open_modal(conn, %{
-          embed: %{"provider_name" => "BandCamp", "item_type" => "album", "item_id" => 2_981_052_713}
+          embed: %{
+            "provider_name" => "BandCamp",
+            "item_type" => "album",
+            "item_id" => 2_981_052_713
+          }
         })
 
       assert html =~ "https://bandcamp.com/EmbeddedPlayer/album=2981052713/"
