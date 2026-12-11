@@ -212,22 +212,31 @@ defmodule ListenListWeb.ReleaseLive.Index do
         if fetch.new_ends == [] do
           assign(socket, end_of_releases?: true)
         else
-          extend_window(socket, :append, fetch.ends, fetch.periods)
+          extend_window(socket, :append, fetch)
         end
 
       {:prepend, _} ->
         if fetch.new_ends == [] do
           assign(socket, start_of_releases?: true)
         else
-          extend_window(socket, :prepend, fetch.ends, fetch.periods)
+          extend_window(socket, :prepend, fetch)
         end
     end
   end
 
   # Keeps at most @window_periods blocks — the stream limit trims the same
   # blocks from the DOM, so the window and the page stay in sync.
-  defp extend_window(socket, direction, ends, periods) do
+  #
+  # Only the periods the fetch reports as new are used: a scan that steps back
+  # over a gap reaches into periods that are already on screen, and prepending
+  # those again would move their blocks and leave the window holding periods the
+  # page no longer has (or the reverse), so the cursor and the stream limit
+  # would then trim the wrong blocks.
+  defp extend_window(socket, direction, %{periods: periods, new_ends: new_ends}) do
     %{window: window, latest_period: latest_period} = socket.assigns
+
+    new_periods = Enum.filter(periods, &(&1.period_end in new_ends))
+    ends = Enum.map(new_periods, & &1.period_end)
 
     window =
       case direction do
@@ -242,7 +251,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
       start_of_releases?: newest_loaded?(window, latest_period),
       end_of_releases?: false
     )
-    |> stream_window(direction, periods)
+    |> stream_window(direction, new_periods)
   end
 
   defp stream_window(socket, :append, periods),

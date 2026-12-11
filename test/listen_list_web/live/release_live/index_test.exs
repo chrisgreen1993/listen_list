@@ -82,6 +82,39 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     assert_patch(view, ~p"/?period=week&before=#{Date.to_iso8601(week_end(5))}")
   end
 
+  test "keeps the window in step with the page when an up-load scans over a gap", %{conn: conn} do
+    # 3, 5 and 7 are the only qualifying periods above the dense run, so an
+    # up-load from the top of that run scans through the gaps and into periods
+    # that are already rendered.
+    for weeks_ago <- [3, 5, 7] ++ Enum.to_list(10..19), do: create_week(weeks_ago, 5)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/?period=week&before=#{Date.to_iso8601(week_end(10))}")
+
+    assert has_element?(view, period_block(10))
+    assert has_element?(view, period_block(19))
+    refute has_element?(view, period_block(7))
+
+    # Older releases arriving while the reader is scrolled down.
+    for weeks_ago <- 20..24, do: create_week(weeks_ago, 5)
+
+    render_click(view, "prev_periods")
+    assert has_element?(view, period_block(7))
+
+    render_click(view, "prev_periods")
+    assert has_element?(view, period_block(3))
+
+    # Back down: the window is capped at fifteen periods, so the three sparse
+    # periods are trimmed and the cursor names the new top of the page.
+    render_click(view, "next_periods")
+
+    refute has_element?(view, period_block(3))
+    refute has_element?(view, period_block(7))
+    assert has_element?(view, period_block(10))
+    assert has_element?(view, period_block(24))
+    assert_patch(view, ~p"/?period=week&before=#{Date.to_iso8601(week_end(10))}")
+  end
+
   test "rebuilds the window from the before cursor", %{conn: conn} do
     for weeks_ago <- 0..19, do: create_week(weeks_ago, 5)
 
