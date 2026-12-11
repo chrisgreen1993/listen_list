@@ -135,7 +135,7 @@ defmodule ListenList.Reddit.Embed do
   def attach_embeds(releases, resolver) when is_list(releases) do
     pending_urls =
       releases
-      |> Enum.reject(&has_embed?/1)
+      |> Enum.reject(&has_embed?(Map.get(&1, :embed)))
       |> Enum.map(&Map.get(&1, :url))
       |> Enum.filter(&supported_url?/1)
       |> Enum.uniq()
@@ -157,7 +157,7 @@ defmodule ListenList.Reddit.Embed do
       embed = Map.get(embeds_by_url, Map.get(release, :url))
 
       # Don't replace an embed we already have, but do fill in a missing one
-      if is_map(embed) and not has_embed?(release) do
+      if is_map(embed) and not has_embed?(Map.get(release, :embed)) do
         Map.put(release, :embed, embed)
       else
         release
@@ -175,13 +175,23 @@ defmodule ListenList.Reddit.Embed do
 
   # Releases imported before Reddit stopped providing oEmbed markup have that markup stored, and
   # releases resolved since have a provider, an item type and an id.
-  defp has_embed?(release) do
-    case Map.get(release, :embed) do
-      %{"html" => html} when is_binary(html) -> true
-      %{"provider_name" => _, "item_type" => _, "item_id" => id} when not is_nil(id) -> true
-      _ -> false
-    end
-  end
+  @doc "Whether stored embed data can be rendered."
+  def has_embed?(%{"html" => html}) when is_binary(html), do: html != ""
+
+  def has_embed?(%{"provider_name" => provider, "item_type" => type, "item_id" => id})
+      when provider in ["Spotify", "BandCamp"] and is_binary(type) and not is_nil(id),
+      do: true
+
+  def has_embed?(_), do: false
+
+  @doc "Converts supported legacy markup and treats empty embeds as missing."
+  def normalize_embed(%{"html" => html} = embed) when is_binary(html) and html != "",
+    do: embed_from_markup(embed) || embed
+
+  def normalize_embed(embed), do: if(has_embed?(embed), do: embed, else: nil)
+
+  @doc "Whether the URL needs a Bandcamp page fetch."
+  def bandcamp_url?(url), do: provider_for_url(url) == :bandcamp
 
   defp supported_url?(url), do: provider_for_url(url) != nil
 

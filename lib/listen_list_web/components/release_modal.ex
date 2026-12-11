@@ -16,9 +16,11 @@ defmodule ListenListWeb.Components.ReleaseModal do
     <.modal id="release-modal" show on_cancel={JS.push(@on_cancel)}>
       <h2 class="font-bold text-xl mb-2">{@release.album}</h2>
       <p class="text-gray-700 text-base">{@release.artist}</p>
-      <!-- Embeds are centred rather than stretched: the Bandcamp player has a fixed width -->
-      <div :if={@embed?} class="mt-4 flex justify-center">
-        <.release_embed release={@release} />
+      <!-- Keep the Bandcamp player at its playable width, but allow scrolling on narrow screens. -->
+      <div :if={@embed?} class="mt-4 overflow-x-auto">
+        <div class="flex justify-start sm:justify-center">
+          <.release_embed release={@release} />
+        </div>
       </div>
       <img
         :if={!@embed? && @release.thumbnail_url}

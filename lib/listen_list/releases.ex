@@ -7,6 +7,7 @@ defmodule ListenList.Releases do
   alias ListenList.Repo
 
   alias ListenList.Releases.Release
+  alias ListenList.Reddit.Embed
   alias ListenList.Utils.Time
   alias ListenList.Releases.Macros
 
@@ -323,11 +324,40 @@ defmodule ListenList.Releases do
     Release.changeset(release, attrs)
   end
 
+  @doc """
+  Reuses a stored embed when a reimport sees the same release URL.
+
+  An empty or unplayable embed is left for the resolver to retry.
+  """
+  def reuse_existing_embeds(releases) do
+    ids = Enum.map(releases, & &1.reddit_id)
+
+    existing =
+      from(r in Release,
+        where: r.reddit_id in ^ids,
+        select: {r.reddit_id, r.url, r.embed}
+      )
+      |> Repo.all()
+      |> Map.new(fn {id, url, embed} -> {id, {url, embed}} end)
+
+    Enum.map(releases, fn release ->
+      case Map.get(existing, release.reddit_id) do
+        {url, embed} when url == release.url ->
+          if Embed.has_embed?(embed), do: Map.put(release, :embed, embed), else: release
+
+        _ ->
+          release
+      end
+    end)
+  end
+
   # Create or update releases
   # insert_all only takes maps so we need to validate changesets manually
   def create_or_update_releases(releases) do
     valid_releases =
       Enum.map(releases, fn release ->
+        release = Map.update(release, :embed, nil, &Embed.normalize_embed/1)
+
         %Release{}
         |> Release.changeset(release)
         |> Ecto.Changeset.apply_action(:insert)

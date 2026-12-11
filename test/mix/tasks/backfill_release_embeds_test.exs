@@ -61,6 +61,58 @@ defmodule Mix.Tasks.BackfillReleaseEmbedsTest do
     assert Releases.get_release!(release.id).embed == existing
   end
 
+  test "paces every Bandcamp request, including requests in the same batch" do
+    for id <- ["pace-one", "pace-two"] do
+      release_fixture(%{reddit_id: id, url: "https://artist.bandcamp.com/album/#{id}"})
+    end
+
+    parent = self()
+    sleeper = fn ms -> send(parent, {:paused, ms}) end
+
+    resolver = fn url ->
+      send(parent, {:fetched, url})
+      {:ok, %{"provider_name" => "BandCamp", "item_type" => "album", "item_id" => 123}}
+    end
+
+    assert %{updated: 2} =
+             Mix.Tasks.BackfillReleaseEmbeds.run(["25", "500"],
+               resolver: resolver,
+               sleeper: sleeper
+             )
+
+    assert_receive {:paused, 500}
+    assert_receive {:fetched, _}
+    assert_receive {:paused, 500}
+    assert_receive {:fetched, _}
+    refute_receive {:paused, _}
+  end
+
+  test "stops on throttling and resumes on the next run" do
+    for id <- ["throttle-one", "throttle-two"] do
+      release_fixture(%{reddit_id: id, url: "https://artist.bandcamp.com/album/#{id}"})
+    end
+
+    parent = self()
+
+    throttled = fn url ->
+      send(parent, {:attempted, url})
+      {:throttled, 429}
+    end
+
+    assert %{updated: 0} =
+             Mix.Tasks.BackfillReleaseEmbeds.run(["25", "0"], resolver: throttled)
+
+    assert_receive {:attempted, _}
+    refute_receive {:attempted, _}
+
+    resolver = fn _ ->
+      {:ok, %{"provider_name" => "BandCamp", "item_type" => "album", "item_id" => 123}}
+    end
+
+    assert %{updated: 2} =
+             Mix.Tasks.BackfillReleaseEmbeds.run(["25", "0"], resolver: resolver)
+  end
+
   test "is safe to run again" do
     release =
       release_fixture(%{

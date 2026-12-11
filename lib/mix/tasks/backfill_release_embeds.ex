@@ -24,7 +24,7 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
   imported since then have no embed. Embeds are resolved from the release url.
 
   Bandcamp embeds need one request per release, so releases are resolved one at a time with a pause
-  between batches, and the task stops if Bandcamp starts throttling us. Spotify releases need no
+  before each page fetch, and the task stops if Bandcamp starts throttling us. Spotify releases need no
   requests at all. Releases already resolved are skipped, so running the task again picks up where
   it left off.
 
@@ -39,7 +39,9 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
   """
 
   @impl Mix.Task
-  def run(args) do
+  def run(args), do: run(args, [])
+
+  def run(args, opts) do
     # One off task running next to the live app: don't start the scheduler, it could kick off an
     # import or send the weekly email while this is running
     Application.put_env(:listen_list, :enable_jobs, false)
@@ -47,12 +49,14 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
 
     batch_size = args |> Enum.at(0) |> maybe_to_integer(@default_batch_size)
     pause_ms = args |> Enum.at(1) |> maybe_to_integer(@default_pause_ms)
+    resolver = Keyword.get(opts, :resolver, &Embed.resolve_embed/1)
+    sleeper = Keyword.get(opts, :sleeper, &Process.sleep/1)
 
     Logger.info("Backfilling release embeds (batch size: #{batch_size}, pause: #{pause_ms}ms)")
 
     %{updated: updated, unresolved: unresolved} =
       totals =
-      backfill(batch_size, pause_ms, 0, %{updated: 0, unresolved: 0})
+      backfill(batch_size, pause_ms, 0, %{updated: 0, unresolved: 0}, resolver, sleeper)
 
     Logger.info(
       "Backfill complete: resolved #{updated} embeds, #{unresolved} releases left without one"
@@ -61,16 +65,15 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
     totals
   end
 
-  defp backfill(batch_size, pause_ms, last_id, totals) do
+  defp backfill(batch_size, pause_ms, last_id, totals, resolver, sleeper) do
     case releases_without_embed(last_id, batch_size) do
       [] ->
         totals
 
       releases ->
-        case update_batch(releases, totals) do
+        case update_batch(releases, totals, pause_ms, resolver, sleeper) do
           {:ok, totals} ->
-            Process.sleep(pause_ms)
-            backfill(batch_size, pause_ms, List.last(releases).id, totals)
+            backfill(batch_size, pause_ms, List.last(releases).id, totals, resolver, sleeper)
 
           {:throttled, status, totals} ->
             Logger.warning(
@@ -100,9 +103,12 @@ defmodule Mix.Tasks.BackfillReleaseEmbeds do
   end
 
   # Releases are resolved one at a time so Bandcamp only ever sees a trickle of requests
-  defp update_batch(releases, totals) do
+  defp update_batch(releases, totals, pause_ms, resolver, sleeper) do
     Enum.reduce_while(releases, {:ok, totals}, fn release, {:ok, totals} ->
-      case Embed.resolve_embed(release.url) do
+      # Space out actual page fetches, not batches of requests; Spotify requires no network.
+      if Embed.bandcamp_url?(release.url), do: sleeper.(pause_ms)
+
+      case resolver.(release.url) do
         {:ok, %{} = embed} -> {:cont, {:ok, update_release(release, embed, totals)}}
         {:throttled, status} -> {:halt, {:throttled, status, totals}}
         _ -> {:cont, {:ok, log_unresolved(release, totals)}}

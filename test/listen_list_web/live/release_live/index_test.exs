@@ -172,6 +172,9 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
 
       assert html =~ "https://bandcamp.com/EmbeddedPlayer/album=2981052713/"
       assert html =~ "width: 350px; height: 470px;"
+      assert html =~ ~s(class="mt-4 overflow-x-auto")
+      assert html =~ ~s(class="flex justify-start sm:justify-center")
+      assert html =~ ~s(class="shrink-0")
     end
 
     test "renders the spotify player", %{conn: conn} do

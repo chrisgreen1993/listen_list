@@ -95,7 +95,7 @@ defmodule ListenListWeb.Components.ReleaseEmbed do
       |> assign(:src, bandcamp_src(assigns.item_type, assigns.item_id))
 
     ~H"""
-    <iframe style={@style} seamless src={@src}>
+    <iframe class="shrink-0" style={@style} seamless src={@src}>
       <a href={@release.url}>{@release.album} by {@release.artist}</a>
     </iframe>
     """
