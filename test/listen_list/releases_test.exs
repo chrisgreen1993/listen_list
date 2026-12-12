@@ -3,6 +3,7 @@ defmodule ListenList.ReleasesTest do
 
   alias ListenList.Releases
   alias ListenList.Utils.Time
+  alias ListenList.Reddit.Embed
 
   describe "releases" do
     alias ListenList.Releases.Release
@@ -69,6 +70,47 @@ defmodule ListenList.ReleasesTest do
     test "change_release/1 returns a release changeset" do
       release = release_fixture()
       assert %Ecto.Changeset{} = Releases.change_release(release)
+    end
+
+    test "reuses an existing embed instead of fetching it again" do
+      embed = %{"provider_name" => "BandCamp", "item_type" => "album", "item_id" => 123}
+      release = release_fixture(%{url: "https://artist.bandcamp.com/album/a", embed: embed})
+      incoming = %{reddit_id: release.reddit_id, url: release.url, embed: nil}
+      parent = self()
+      resolver = fn _ -> send(parent, :fetched) end
+
+      assert [%{embed: ^embed}] =
+               [incoming] |> Releases.reuse_existing_embeds() |> Embed.attach_embeds(resolver)
+
+      refute_received :fetched
+    end
+
+    test "retries an empty stored embed" do
+      release =
+        release_fixture(%{url: "https://artist.bandcamp.com/album/a", embed: %{"html" => nil}})
+
+      incoming = %{reddit_id: release.reddit_id, url: release.url, embed: nil}
+      embed = %{"provider_name" => "BandCamp", "item_type" => "album", "item_id" => 123}
+      resolver = fn _ -> embed end
+
+      assert [%{embed: ^embed}] =
+               [incoming] |> Releases.reuse_existing_embeds() |> Embed.attach_embeds(resolver)
+    end
+
+    test "converts legacy markup when reimporting a migrated release" do
+      embed = %{"provider_name" => "Spotify", "item_type" => "album", "item_id" => "abc"}
+      release = release_fixture(%{embed: embed})
+
+      incoming =
+        release
+        |> Release.to_storable_map()
+        |> Map.put(:embed, %{
+          "html" => ~s|<iframe src="https://open.spotify.com/embed/album/abc"></iframe>|
+        })
+
+      Releases.create_or_update_releases([incoming])
+
+      assert Releases.get_release!(release.id).embed == embed
     end
   end
 

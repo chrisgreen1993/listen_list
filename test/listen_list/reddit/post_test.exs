@@ -194,6 +194,23 @@ defmodule ListenList.Reddit.PostTest do
       assert release[:embed] == %{"html" => "<iframe></iframe>"}
     end
 
+    test "does not resolve an embed when reddit doesn't provide one" do
+      post =
+        post_fixture(%{
+          "url" => "https://open.spotify.com/album/7dI5ylJAXD8DmLeBlhOcMp",
+          "secure_media" => nil
+        })
+
+      release = Post.build_release(post, :api)
+      assert release[:embed] == nil
+    end
+
+    test "does not resolve an embed when the post has no secure_media key at all" do
+      post = post_fixture() |> Map.delete("secure_media")
+      release = Post.build_release(post, :api)
+      assert release[:embed] == nil
+    end
+
     test "returns a release with the url if it is valid" do
       post = post_fixture()
       release = Post.build_release(post, :api)
