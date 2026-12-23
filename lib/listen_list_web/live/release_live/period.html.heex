@@ -1,8 +1,4 @@
-<div class="flex justify-center py-8">
-  <.button phx-click="show_subscribe_modal">
-    <.icon name="hero-envelope" class="mr-2 align-bottom" /> Send me new music
-  </.button>
-</div>
+<.site_nav period={@period} current_value="true" />
 
 <.period_header period={@period} period_start_date={@start_date} period_end_date={@end_date} />
 
@@ -17,7 +13,7 @@
   <div
     id="releases"
     phx-update="stream"
-    class="py-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"
+    class="grid grid-cols-1 gap-x-[14px] gap-y-6 pb-8 sm:grid-cols-2 md:grid-cols-3 md:gap-x-[22px] md:gap-y-[30px] lg:grid-cols-5"
   >
     <.release_card
       :for={{dom_id, release} <- @streams.releases}
@@ -31,7 +27,7 @@
 
   <div
     data-role="loading"
-    class="pointer-events-none fixed bottom-6 left-1/2 z-10 hidden -translate-x-1/2 rounded-full bg-white px-4 py-2 text-sm shadow-lg ring-1 ring-black/5"
+    class="pointer-events-none fixed bottom-6 left-1/2 z-10 hidden -translate-x-1/2 border-2 border-ink bg-paper px-3.5 py-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] shadow-sticker"
   >
     Loading…
   </div>
@@ -39,6 +35,7 @@
 
 <.subscribe_modal
   :if={@subscribe_modal?}
+  form={@subscribe_form}
   on_cancel="hide_subscribe_modal"
   on_submit="create_subscriber"
 />

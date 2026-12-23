@@ -15,7 +15,29 @@ module.exports = {
     extend: {
       colors: {
         brand: "#FD4F00",
-      }
+        cream: "#f2e7cf",
+        paper: "#fff9ec",
+        ink: "#17130f",
+        muted: "#6c6253",
+        accent: "#e0562a",
+        forest: "#1f4d3a",
+        sun: "#f2c14e",
+        cobalt: "#2b4c9b",
+      },
+      fontFamily: {
+        display: ['"Anton"', "Impact", "sans-serif"],
+        body: ['"Archivo"', "system-ui", "sans-serif"],
+        mono: ['"Space Mono"', "ui-monospace", "monospace"],
+      },
+      boxShadow: {
+        "sticker-sm": "2px 2px 0 #17130f",
+        sticker: "3px 3px 0 #17130f",
+        "sticker-lg": "4px 4px 0 #17130f",
+        "sticker-xl": "6px 6px 0 #17130f",
+        card: "5px 5px 0 #17130f",
+        "card-hover": "8px 8px 0 #17130f",
+        panel: "8px 8px 0 #17130f",
+      },
     },
   },
   plugins: [

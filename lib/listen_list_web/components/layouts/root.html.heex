@@ -7,6 +7,12 @@
     <.live_title>
       {assigns[:page_title] || "Listen List"}
     </.live_title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@500;600;700;800&family=Space+Mono:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎸</text></svg>"
@@ -15,7 +21,7 @@
     <script defer phx-track-static type="text/javascript" src={~p"/assets/app.js"}>
     </script>
   </head>
-  <body class="bg-white antialiased">
+  <body class="overflow-x-hidden bg-cream bg-[radial-gradient(rgba(23,19,15,0.1)_1px,transparent_1.3px)] bg-[length:7px_7px] font-body text-base leading-[1.45] text-ink antialiased">
     {@inner_content}
   </body>
 </html>
