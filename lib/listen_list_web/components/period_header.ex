@@ -9,15 +9,18 @@ defmodule ListenListWeb.Components.PeriodHeader do
 
   def period_header(assigns) do
     ~H"""
-    <div class="flex justify-between align-baseline flex-col sm:flex-row py-8">
-      <h2 id={@period_end_date} class="font-bold text-xl md:text-3xl">
+    <div class="mb-[26px] mt-12 flex items-center justify-between gap-[18px] border-b-[3px] border-ink pb-3">
+      <h2
+        id={@period_end_date}
+        class="m-0 font-display text-[clamp(24px,3.4vw,38px)] font-normal uppercase leading-none tracking-[0.02em]"
+      >
         {humanize_releases_period_date(@period_start_date, @period_end_date, @period)}
       </h2>
       <%= if @view_all_link? do %>
         <% period_path =
           ~p"/releases?period=#{@period}&start=#{@period_start_date}&end=#{@period_end_date}" %>
         <.link
-          class="pt-2 sm:pt-0 text-blue-500 font-bold underline text-xl md:text-2xl"
+          class="flex-none whitespace-nowrap border-2 border-ink bg-sun px-3 py-[5px] text-xs font-extrabold uppercase tracking-[0.06em] shadow-sticker transition-[transform,box-shadow] duration-150 hover:-translate-x-px hover:-translate-y-px hover:shadow-sticker-lg focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-accent"
           navigate={period_path}
         >
           View all →

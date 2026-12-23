@@ -150,6 +150,18 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     assert has_element?(view, "#feed[data-next=next_periods]")
   end
 
+  test "highlights the selected period tab", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, ~s|button[phx-value-period="week"].bg-forest|)
+    refute has_element?(view, ~s|button[phx-value-period="month"].bg-forest|)
+
+    render_change(view, "change_period", %{"period" => "month"})
+
+    assert has_element?(view, ~s|button[phx-value-period="month"].bg-forest|)
+    refute has_element?(view, ~s|button[phx-value-period="week"].bg-forest|)
+  end
+
   describe "release modal" do
     defp open_modal(conn, attrs) do
       [release | _] = create_week(0, 5, attrs)

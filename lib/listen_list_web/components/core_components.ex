@@ -50,7 +50,7 @@ defmodule ListenListWeb.CoreComponents do
       data-cancel={JS.exec(@on_cancel, "phx-remove")}
       class="relative z-50 hidden"
     >
-      <div id={"#{@id}-bg"} class="bg-zinc-50/90 fixed inset-0 transition-opacity" aria-hidden="true" />
+      <div id={"#{@id}-bg"} class="fixed inset-0 bg-cream/85 transition-opacity" aria-hidden="true" />
       <div
         class="fixed inset-0 overflow-y-auto"
         aria-labelledby={"#{@id}-title"}
@@ -66,13 +66,13 @@ defmodule ListenListWeb.CoreComponents do
               phx-window-keydown={JS.exec("data-cancel", to: "##{@id}")}
               phx-key="escape"
               phx-click-away={JS.exec("data-cancel", to: "##{@id}")}
-              class="shadow-zinc-700/10 ring-zinc-700/10 relative hidden rounded-2xl bg-white p-10 shadow-lg ring-1 transition"
+              class="relative hidden rounded-none border-2 border-ink bg-paper p-6 shadow-panel transition sm:p-10"
             >
               <div class="absolute top-6 right-5">
                 <button
                   phx-click={JS.exec("data-cancel", to: "##{@id}")}
                   type="button"
-                  class="-m-3 flex-none p-3 opacity-20 hover:opacity-40"
+                  class="-m-3 flex-none p-3 text-ink opacity-60 transition-[opacity,transform] duration-200 hover:rotate-6 hover:opacity-100"
                   aria-label={gettext("close")}
                 >
                   <.icon name="hero-x-mark-solid" class="h-5 w-5" />
@@ -115,9 +115,9 @@ defmodule ListenListWeb.CoreComponents do
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
       class={[
-        "fixed top-2 right-2 mr-2 w-80 sm:w-96 z-50 rounded-lg p-3 ring-1",
-        @kind == :info && "bg-emerald-50 text-emerald-800 ring-emerald-500 fill-cyan-900",
-        @kind == :error && "bg-rose-50 text-rose-900 shadow-md ring-rose-500 fill-rose-900"
+        "fixed top-2 right-2 z-50 mr-2 w-80 border-2 border-ink px-3.5 py-3 text-[13px] text-ink shadow-sticker-lg sm:w-96",
+        @kind == :info && "bg-[#e8f0dd]",
+        @kind == :error && "bg-[#f7ddd5]"
       ]}
       {@rest}
     >
@@ -202,9 +202,9 @@ defmodule ListenListWeb.CoreComponents do
   def simple_form(assigns) do
     ~H"""
     <.form :let={f} for={@for} as={@as} {@rest}>
-      <div class="mt-10 space-y-8 bg-white">
+      <div class="mt-6 flex flex-col gap-5">
         {render_slot(@inner_block, f)}
-        <div :for={action <- @actions} class="mt-2 flex items-center justify-between gap-6">
+        <div :for={action <- @actions} class="flex items-center justify-between gap-6">
           {render_slot(action, f)}
         </div>
       </div>
@@ -231,8 +231,7 @@ defmodule ListenListWeb.CoreComponents do
     <button
       type={@type}
       class={[
-        "phx-submit-loading:opacity-75 rounded bg-blue-500 hover:bg-blue-600 py-2 px-4",
-        "font-bold text-white active:text-white/80",
+        "inline-flex cursor-pointer items-center rounded-none border-2 border-ink bg-sun px-5 py-3 font-body text-xs font-extrabold uppercase leading-[1.45] tracking-[0.07em] text-ink shadow-sticker transition-[transform,box-shadow] duration-150 hover:-translate-x-px hover:-translate-y-px hover:shadow-sticker-lg phx-submit-loading:opacity-75",
         @class
       ]}
       {@rest}
@@ -309,7 +308,7 @@ defmodule ListenListWeb.CoreComponents do
 
     ~H"""
     <div phx-feedback-for={@name}>
-      <label class="flex items-center gap-4 text-sm leading-6 text-zinc-600">
+      <label class="flex items-center gap-4 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink">
         <input type="hidden" name={@name} value="false" />
         <input
           type="checkbox"
@@ -334,7 +333,7 @@ defmodule ListenListWeb.CoreComponents do
       <select
         id={@id}
         name={@name}
-        class="mt-2 block w-full rounded-md border border-gray-300 bg-white shadow-sm focus:border-zinc-400 focus:ring-0 sm:text-sm"
+        class="mt-2 block w-full rounded-none border-2 border-ink bg-paper px-3 py-2.5 font-mono text-xs text-ink shadow-sticker outline-none transition-[box-shadow,border-color] duration-150 placeholder:text-[#8b8172] focus:[outline:3px_solid_#f2c14e] focus:outline-offset-2"
         multiple={@multiple}
         {@rest}
       >
@@ -353,12 +352,7 @@ defmodule ListenListWeb.CoreComponents do
       <textarea
         id={@id}
         name={@name}
-        class={[
-          "mt-2 block w-full rounded-lg text-zinc-900 focus:ring-0 sm:text-sm sm:leading-6",
-          "min-h-[6rem] phx-no-feedback:border-zinc-300 phx-no-feedback:focus:border-zinc-400",
-          @errors == [] && "border-zinc-300 focus:border-zinc-400",
-          @errors != [] && "border-rose-400 focus:border-rose-400"
-        ]}
+        class="mt-2 block min-h-[6rem] w-full rounded-none border-2 border-ink bg-paper px-3 py-2.5 font-mono text-xs text-ink shadow-sticker outline-none transition-[box-shadow,border-color] duration-150 placeholder:text-[#8b8172] focus:[outline:3px_solid_#f2c14e] focus:outline-offset-2"
         {@rest}
       ><%= Phoenix.HTML.Form.normalize_value("textarea", @value) %></textarea>
       <.error :for={msg <- @errors}>{msg}</.error>
@@ -376,12 +370,7 @@ defmodule ListenListWeb.CoreComponents do
         name={@name}
         id={@id}
         value={Phoenix.HTML.Form.normalize_value(@type, @value)}
-        class={[
-          "mt-2 block w-full rounded-lg text-zinc-900 focus:ring-0 sm:text-sm sm:leading-6",
-          "phx-no-feedback:border-zinc-300 phx-no-feedback:focus:border-zinc-400",
-          @errors == [] && "border-zinc-300 focus:border-zinc-400",
-          @errors != [] && "border-rose-400 focus:border-rose-400"
-        ]}
+        class="mt-2 block w-full rounded-none border-2 border-ink bg-paper px-3 py-2.5 font-mono text-xs text-ink shadow-sticker outline-none transition-[box-shadow,border-color] duration-150 placeholder:text-[#8b8172] focus:[outline:3px_solid_#f2c14e] focus:outline-offset-2"
         {@rest}
       />
       <.error :for={msg <- @errors}>{msg}</.error>
@@ -397,7 +386,10 @@ defmodule ListenListWeb.CoreComponents do
 
   def label(assigns) do
     ~H"""
-    <label for={@for} class="block text-sm font-semibold leading-6 text-zinc-800">
+    <label
+      for={@for}
+      class="block font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink"
+    >
       {render_slot(@inner_block)}
     </label>
     """
@@ -410,7 +402,7 @@ defmodule ListenListWeb.CoreComponents do
 
   def error(assigns) do
     ~H"""
-    <p class="mt-3 flex gap-3 text-sm leading-6 text-rose-600 phx-no-feedback:hidden">
+    <p class="mt-2.5 flex gap-2 font-mono text-[11px] text-[#a1281a] phx-no-feedback:hidden">
       <.icon name="hero-exclamation-circle-mini" class="mt-0.5 h-5 w-5 flex-none" />
       {render_slot(@inner_block)}
     </p>

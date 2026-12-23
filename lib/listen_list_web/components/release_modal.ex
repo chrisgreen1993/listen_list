@@ -14,8 +14,12 @@ defmodule ListenListWeb.Components.ReleaseModal do
 
     ~H"""
     <.modal id="release-modal" show on_cancel={JS.push(@on_cancel)}>
-      <h2 class="font-bold text-xl mb-2">{@release.album}</h2>
-      <p class="text-gray-700 text-base">{@release.artist}</p>
+      <h2 class="mb-2 mt-0 font-display text-[clamp(28px,4vw,40px)] font-normal uppercase leading-none tracking-[0.015em]">
+        {@release.album}
+      </h2>
+      <p class="m-0 font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
+        {@release.artist}
+      </p>
       <!-- Keep the Bandcamp player at its playable width, but allow scrolling on narrow screens. -->
       <div :if={@embed?} class="mt-4 overflow-x-auto">
         <div class="flex justify-start sm:justify-center">
@@ -24,14 +28,27 @@ defmodule ListenListWeb.Components.ReleaseModal do
       </div>
       <img
         :if={!@embed? && @release.thumbnail_url}
-        class="w-full mt-4"
+        class="mt-4 block w-full border-2 border-ink shadow-sticker-lg"
         src={@release.thumbnail_url}
         alt={@release.album}
       />
-      <p class="text-gray-700 mt-4">
-        Links: <a href={@release.post_url} target="_blank" class="text-blue-400 underline">Reddit</a>
+      <p class="mb-0 mt-4 font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+        Links:
+        <a
+          href={@release.post_url}
+          target="_blank"
+          rel="noreferrer"
+          class="border-b-2 border-ink text-accent transition-colors duration-150 hover:border-accent"
+        >
+          Reddit
+        </a>
         |
-        <a href={@release.url} target="_blank" class="text-blue-400 underline">
+        <a
+          href={@release.url}
+          target="_blank"
+          rel="noreferrer"
+          class="border-b-2 border-ink text-accent transition-colors duration-150 hover:border-accent"
+        >
           {URI.parse(@release.url).host}
         </a>
       </p>

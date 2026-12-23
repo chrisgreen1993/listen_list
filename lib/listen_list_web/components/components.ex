@@ -6,7 +6,8 @@ defmodule ListenListWeb.Components do
         PeriodHeader,
         ReleaseEmbed,
         ReleaseModal,
-        SubscribeModal
+        SubscribeModal,
+        SiteNav
       }
     end
   end

@@ -1,21 +1,27 @@
-<div class="px-4 py-20 sm:px-6 lg:px-8">
+<div class="mx-auto max-w-[1260px] px-[18px] pt-4 md:px-[30px] md:pt-[22px]">
   <.flash_group flash={@flash} />
-  <div class="mx-auto max-w-7xl">
-    <header class="flex flex-col items-center gap-3">
-      <h1 class="text-5xl text-center font-extrabold md:text-7xl text-blue-500">
-        <a href="/">Listen List</a>
-      </h1>
-      <p class="text-lg text-center">
-        The freshest albums, straight from
-        <a
-          class="underline font-bold text-orange-600"
-          target="_blank"
-          href="https://reddit.com/r/indieheads"
-        >
-          r/indieheads
-        </a>
-      </p>
-    </header>
-    {@inner_content}
-  </div>
+
+  <header class="flex flex-wrap items-end justify-between gap-x-8 gap-y-[18px] pb-[22px] pt-8 md:pb-[26px] md:pt-10">
+    <h1 class="m-0 font-display text-[clamp(58px,11vw,126px)] font-normal uppercase leading-[0.84] tracking-[0.012em] text-ink [text-shadow:5px_5px_0_#e0562a]">
+      <a href="/" class="text-current">Listen List</a>
+    </h1>
+    <p class="mb-2 max-w-[34ch] -rotate-[1.2deg] border-2 border-ink bg-paper px-3.5 py-2 font-mono text-sm font-bold uppercase leading-[1.5] tracking-[0.04em] shadow-sticker sm:text-base">
+      The freshest albums, straight from
+      <a
+        target="_blank"
+        rel="noreferrer"
+        href="https://reddit.com/r/indieheads"
+        class="border-b-2 border-ink bg-sun px-[2px] transition-colors duration-150 hover:bg-accent hover:text-paper"
+      >
+        r/indieheads
+      </a>
+    </p>
+  </header>
+
+  {@inner_content}
+
+  <footer class="flex flex-col justify-between gap-4 gap-y-1.5 pb-[42px] pt-[26px] font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-muted md:flex-row">
+    <span>Listen List Records · r/indieheads</span>
+    <span>Open all week</span>
+  </footer>
 </div>
