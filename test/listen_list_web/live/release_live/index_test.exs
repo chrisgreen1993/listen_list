@@ -142,10 +142,10 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     {:ok, view, _html} = live(conn, ~p"/")
 
     assert has_element?(view, period_block(0))
+    assert has_element?(view, ~s|a[href="/?period=month"][data-phx-link="patch"]|)
 
-    render_change(view, "change_period", %{"period" => "month"})
+    render_patch(view, ~p"/?period=month")
 
-    assert_patch(view, ~p"/?period=month")
     refute has_element?(view, period_block(0))
     assert has_element?(view, "#feed[data-next=next_periods]")
   end
@@ -153,13 +153,49 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
   test "highlights the selected period tab", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    assert has_element?(view, ~s|button[phx-value-period="week"].bg-forest|)
-    refute has_element?(view, ~s|button[phx-value-period="month"].bg-forest|)
+    assert has_element?(view, ~s|a[href="/?period=week"][aria-current="page"].bg-forest|)
+    refute has_element?(view, ~s|a[href="/?period=month"].bg-forest|)
 
-    render_change(view, "change_period", %{"period" => "month"})
+    render_patch(view, ~p"/?period=month")
 
-    assert has_element?(view, ~s|button[phx-value-period="month"].bg-forest|)
-    refute has_element?(view, ~s|button[phx-value-period="week"].bg-forest|)
+    assert has_element?(view, ~s|a[href="/?period=month"][aria-current="page"].bg-forest|)
+    refute has_element?(view, ~s|a[href="/?period=week"].bg-forest|)
+
+    render_patch(view, ~p"/?period=year")
+
+    assert has_element?(view, ~s|a[href="/?period=year"][aria-current="page"].bg-forest|)
+  end
+
+  test "selects the period tab from a direct URL", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/?period=month")
+
+    assert has_element?(view, ~s|a[href="/?period=month"][aria-current="page"].bg-forest|)
+    refute has_element?(view, ~s|a[href="/?period=week"].bg-forest|)
+  end
+
+  test "shows validation errors in the subscribe modal and keeps the email", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view |> element(~s|button[phx-click="show_subscribe_modal"]|) |> render_click()
+
+    assert has_element?(view, "#subscribe-modal-title")
+    assert has_element?(view, "#subscribe-modal-description")
+
+    view
+    |> form("#subscribe-modal form", %{
+      "subscriber" => %{"name" => "   ", "email" => "someone@example.com"}
+    })
+    |> render_submit()
+
+    assert has_element?(view, "#subscribe-modal")
+
+    assert has_element?(
+             view,
+             ~s|input#subscriber_name[aria-invalid="true"][aria-describedby="subscriber_name-error"]|
+           )
+
+    assert has_element?(view, "#subscriber_name-error")
+    assert has_element?(view, ~s|input#subscriber_email[value="someone@example.com"]|)
   end
 
   describe "release modal" do
@@ -174,6 +210,14 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
         |> render_click()
 
       {release, html}
+    end
+
+    test "renders a labelled dialog", %{conn: conn} do
+      {_release, html} = open_modal(conn, %{embed: nil})
+
+      assert html =~ ~s(id="release-modal-title")
+      assert html =~ ~s(id="release-modal-description")
+      assert html =~ "pr-12"
     end
 
     test "renders the bandcamp player", %{conn: conn} do

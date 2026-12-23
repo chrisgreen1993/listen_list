@@ -35,6 +35,28 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     assert html =~ "Top releases"
   end
 
+  test "links period tabs to the index and marks the current period", %{conn: conn} do
+    {:ok, view, _html} = live(conn, period_path())
+
+    assert has_element?(view, ~s|a[href="/?period=week"][aria-current="true"].bg-forest|)
+    assert has_element?(view, ~s|a[href="/?period=month"]|)
+    refute has_element?(view, ~s|a[href="/?period=month"].bg-forest|)
+  end
+
+  test "shows validation errors in the subscribe modal", %{conn: conn} do
+    {:ok, view, _html} = live(conn, period_path())
+
+    view |> element(~s|button[phx-click="show_subscribe_modal"]|) |> render_click()
+
+    view
+    |> form("#subscribe-modal form", %{
+      "subscriber" => %{"name" => "   ", "email" => "someone@example.com"}
+    })
+    |> render_submit()
+
+    assert has_element?(view, "#subscriber_name-error")
+  end
+
   test "renders the first window of releases", %{conn: conn} do
     releases = create_releases(70)
 

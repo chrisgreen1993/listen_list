@@ -1,4 +1,4 @@
-<.site_nav period={@period} />
+<.site_nav period={@period} current_value="true" />
 
 <.period_header period={@period} period_start_date={@start_date} period_end_date={@end_date} />
 
@@ -35,6 +35,7 @@
 
 <.subscribe_modal
   :if={@subscribe_modal?}
+  form={@subscribe_form}
   on_cancel="hide_subscribe_modal"
   on_submit="create_subscriber"
 />

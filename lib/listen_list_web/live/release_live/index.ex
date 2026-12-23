@@ -3,6 +3,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
   alias ListenList.Releases
   alias ListenList.Subscribers
+  alias ListenList.Subscribers.Subscriber
   alias ListenList.Utils.Time
 
   # Periods fetched per window, and how many periods the stream keeps in the DOM.
@@ -31,7 +32,8 @@ defmodule ListenListWeb.ReleaseLive.Index do
        start_of_releases?: true,
        end_of_releases?: false,
        release: nil,
-       subscribe_modal?: false
+       subscribe_modal?: false,
+       subscribe_form: new_subscribe_form()
      )
      |> stream_configure(:releases, dom_id: &"releases-#{&1.period_end}")}
   end
@@ -115,15 +117,11 @@ defmodule ListenListWeb.ReleaseLive.Index do
   end
 
   def handle_event("show_subscribe_modal", _params, socket) do
-    {:noreply, assign(socket, subscribe_modal?: true)}
+    {:noreply, assign(socket, subscribe_modal?: true, subscribe_form: new_subscribe_form())}
   end
 
   def handle_event("hide_subscribe_modal", _params, socket) do
     {:noreply, assign(socket, subscribe_modal?: false)}
-  end
-
-  def handle_event("change_period", %{"period" => period}, socket) do
-    {:noreply, push_patch(socket, to: ~p"/?period=#{period}")}
   end
 
   def handle_event("show_release_modal", %{"id" => id}, socket) do
@@ -135,21 +133,30 @@ defmodule ListenListWeb.ReleaseLive.Index do
     {:noreply, assign(socket, release: nil)}
   end
 
-  def handle_event("create_subscriber", %{"name" => name, "email" => email}, socket) do
-    case Subscribers.create_subscriber_and_send_confirmation_email(%{
-           "name" => name,
-           "email" => email
-         }) do
+  def handle_event("create_subscriber", %{"subscriber" => subscriber_params}, socket) do
+    case Subscribers.create_subscriber_and_send_confirmation_email(subscriber_params) do
       {:ok, _subscriber} ->
         {:noreply,
          socket
-         |> assign(:subscribe_modal?, false)
+         |> assign(subscribe_modal?: false, subscribe_form: new_subscribe_form())
          |> put_flash(:info, "We've sent you a confirmation email.")}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply,
+         socket
+         |> assign(subscribe_form: to_form(changeset, as: :subscriber))
+         |> put_flash(:error, "Please check the highlighted fields and try again.")}
 
       {:error, _reason} ->
         {:noreply,
          put_flash(socket, :error, "Looks like something went wrong, please try again.")}
     end
+  end
+
+  defp new_subscribe_form(attrs \\ %{}) do
+    %Subscriber{}
+    |> Subscribers.change_subscriber(attrs)
+    |> to_form(as: :subscriber)
   end
 
   # Fetches a period window and streams it, keeping the window bookkeeping in

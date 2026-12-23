@@ -7,9 +7,14 @@ defmodule ListenListWeb.Components.SiteNav do
 
   attr :period, :atom, default: :week
 
-  attr :interactive, :boolean,
+  attr :patch?, :boolean,
     default: false,
-    doc: "when true the tabs push change_period events instead of linking to the index"
+    doc: "use LiveView patch links on the index instead of navigating back to it"
+
+  attr :current_value, :string,
+    default: "page",
+    values: ["page", "true"],
+    doc: "aria-current value for the selected tab; detail pages mark the period as a category"
 
   @periods [{"Week", :week}, {"Month", :month}, {"Year", :year}]
 
@@ -20,21 +25,19 @@ defmodule ListenListWeb.Components.SiteNav do
     <nav class="flex flex-wrap items-center justify-between gap-4 pb-1.5" aria-label="Release period">
       <div class="flex flex-wrap gap-2.5">
         <%= for {label, period} <- @periods do %>
-          <%= if @interactive do %>
-            <button
-              type="button"
+          <%= if @patch? do %>
+            <.link
+              patch={~p"/?period=#{period}"}
               class={tab_class(@period == period)}
-              phx-click="change_period"
-              phx-value-period={period}
-              aria-current={@period == period && "page"}
+              aria-current={@period == period && @current_value}
             >
               {label}
-            </button>
+            </.link>
           <% else %>
             <.link
               navigate={~p"/?period=#{period}"}
               class={tab_class(@period == period)}
-              aria-current={@period == period && "page"}
+              aria-current={@period == period && @current_value}
             >
               {label}
             </.link>

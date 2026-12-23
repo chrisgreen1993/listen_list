@@ -22,7 +22,7 @@ defmodule ListenListWeb.Components.ReleaseCard do
                 loading={if @lazy_load?, do: "lazy", else: "eager"}
                 class="block h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.2,0.7,0.2,1)] group-hover:scale-[1.035]"
                 src={@release.thumbnail_url}
-                alt={"#{@release.album} by #{@release.artist}"}
+                alt=""
               />
             <% else %>
               <div

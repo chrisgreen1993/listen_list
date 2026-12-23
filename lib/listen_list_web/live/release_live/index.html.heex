@@ -1,4 +1,4 @@
-<.site_nav period={@selected_period} interactive />
+<.site_nav period={@selected_period} patch? />
 
 <div
   id="feed"
@@ -41,6 +41,7 @@
 
 <.subscribe_modal
   :if={@subscribe_modal?}
+  form={@subscribe_form}
   on_cancel="hide_subscribe_modal"
   on_submit="create_subscriber"
 />

@@ -115,7 +115,7 @@ defmodule ListenListWeb.CoreComponents do
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
       class={[
-        "fixed top-2 right-2 z-50 mr-2 w-80 border-2 border-ink px-3.5 py-3 text-[13px] text-ink shadow-sticker-lg sm:w-96",
+        "fixed left-2 right-2 top-2 z-50 w-auto border-2 border-ink px-3.5 py-3 text-[13px] text-ink shadow-sticker-lg sm:left-auto sm:right-2 sm:w-96",
         @kind == :info && "bg-[#e8f0dd]",
         @kind == :error && "bg-[#f7ddd5]"
       ]}
@@ -316,12 +316,16 @@ defmodule ListenListWeb.CoreComponents do
           name={@name}
           value="true"
           checked={@checked}
+          aria-invalid={if @errors != [], do: "true"}
+          aria-describedby={if @errors != [] && @id, do: "#{@id}-error"}
           class="rounded border-zinc-300 text-zinc-900 focus:ring-0"
           {@rest}
         />
         {@label}
       </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :if={@errors != []} id={@id && "#{@id}-error"}>
+        {Enum.join(@errors, ". ")}
+      </.error>
     </div>
     """
   end
@@ -333,6 +337,8 @@ defmodule ListenListWeb.CoreComponents do
       <select
         id={@id}
         name={@name}
+        aria-invalid={if @errors != [], do: "true"}
+        aria-describedby={if @errors != [] && @id, do: "#{@id}-error"}
         class="mt-2 block w-full rounded-none border-2 border-ink bg-paper px-3 py-2.5 font-mono text-xs text-ink shadow-sticker outline-none transition-[box-shadow,border-color] duration-150 placeholder:text-[#8b8172] focus:[outline:3px_solid_#f2c14e] focus:outline-offset-2"
         multiple={@multiple}
         {@rest}
@@ -340,7 +346,9 @@ defmodule ListenListWeb.CoreComponents do
         <option :if={@prompt} value="">{@prompt}</option>
         {Phoenix.HTML.Form.options_for_select(@options, @value)}
       </select>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :if={@errors != []} id={@id && "#{@id}-error"}>
+        {Enum.join(@errors, ". ")}
+      </.error>
     </div>
     """
   end
@@ -352,10 +360,14 @@ defmodule ListenListWeb.CoreComponents do
       <textarea
         id={@id}
         name={@name}
+        aria-invalid={if @errors != [], do: "true"}
+        aria-describedby={if @errors != [] && @id, do: "#{@id}-error"}
         class="mt-2 block min-h-[6rem] w-full rounded-none border-2 border-ink bg-paper px-3 py-2.5 font-mono text-xs text-ink shadow-sticker outline-none transition-[box-shadow,border-color] duration-150 placeholder:text-[#8b8172] focus:[outline:3px_solid_#f2c14e] focus:outline-offset-2"
         {@rest}
       ><%= Phoenix.HTML.Form.normalize_value("textarea", @value) %></textarea>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :if={@errors != []} id={@id && "#{@id}-error"}>
+        {Enum.join(@errors, ". ")}
+      </.error>
     </div>
     """
   end
@@ -370,10 +382,14 @@ defmodule ListenListWeb.CoreComponents do
         name={@name}
         id={@id}
         value={Phoenix.HTML.Form.normalize_value(@type, @value)}
+        aria-invalid={if @errors != [], do: "true"}
+        aria-describedby={if @errors != [] && @id, do: "#{@id}-error"}
         class="mt-2 block w-full rounded-none border-2 border-ink bg-paper px-3 py-2.5 font-mono text-xs text-ink shadow-sticker outline-none transition-[box-shadow,border-color] duration-150 placeholder:text-[#8b8172] focus:[outline:3px_solid_#f2c14e] focus:outline-offset-2"
         {@rest}
       />
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <.error :if={@errors != []} id={@id && "#{@id}-error"}>
+        {Enum.join(@errors, ". ")}
+      </.error>
     </div>
     """
   end
@@ -398,11 +414,15 @@ defmodule ListenListWeb.CoreComponents do
   @doc """
   Generates a generic error message.
   """
+  attr :id, :string, default: nil
   slot :inner_block, required: true
 
   def error(assigns) do
     ~H"""
-    <p class="mt-2.5 flex gap-2 font-mono text-[11px] text-[#a1281a] phx-no-feedback:hidden">
+    <p
+      id={@id}
+      class="mt-2.5 flex gap-2 font-mono text-[11px] text-[#a1281a] phx-no-feedback:hidden"
+    >
       <.icon name="hero-exclamation-circle-mini" class="mt-0.5 h-5 w-5 flex-none" />
       {render_slot(@inner_block)}
     </p>
@@ -622,6 +642,7 @@ defmodule ListenListWeb.CoreComponents do
     )
     |> show("##{id}-container")
     |> JS.add_class("overflow-hidden", to: "body")
+    |> JS.push_focus()
     |> JS.focus_first(to: "##{id}-content")
   end
 

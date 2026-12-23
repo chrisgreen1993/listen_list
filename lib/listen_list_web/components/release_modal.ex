@@ -14,10 +14,16 @@ defmodule ListenListWeb.Components.ReleaseModal do
 
     ~H"""
     <.modal id="release-modal" show on_cancel={JS.push(@on_cancel)}>
-      <h2 class="mb-2 mt-0 font-display text-[clamp(28px,4vw,40px)] font-normal uppercase leading-none tracking-[0.015em]">
+      <h2
+        id="release-modal-title"
+        class="mb-2 mt-0 break-words pr-12 font-display text-[clamp(28px,4vw,40px)] font-normal uppercase leading-none tracking-[0.015em]"
+      >
         {@release.album}
       </h2>
-      <p class="m-0 font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
+      <p
+        id="release-modal-description"
+        class="m-0 font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-muted"
+      >
         {@release.artist}
       </p>
       <!-- Keep the Bandcamp player at its playable width, but allow scrolling on narrow screens. -->
