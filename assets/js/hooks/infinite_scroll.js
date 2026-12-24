@@ -15,6 +15,13 @@
 // re-pinning the card at its top edge whenever a patch changes the content
 // above it — appends below never move it, prepends and the stream limit's
 // trims do.
+//
+// Bound checks only follow the direction the reader is moving. Re-pinning after
+// an append trims the top page and scrolls up by that page's height; that can
+// put the top sentinel within range again. Loading the previous page would pin
+// the viewport back down into the bottom sentinel's range, and the two would
+// undo each other forever. The anchor correction is our own scroll, not the
+// reader changing direction, so it must not switch which bound we check.
 
 // How far outside the viewport a sentinel triggers a load.
 const BUFFER_PX = 1200
@@ -30,6 +37,13 @@ export const InfiniteScroll = {
     this.anchor = null
     // One timer per direction while a load is in flight (`down` / `up`).
     this.pending = {}
+    // Direction the reader is moving: `down`, `up`, or null before any scroll.
+    // Bounds are only checked in this direction once it is known.
+    this.intent = null
+    this.lastScrollY = window.scrollY
+    // Scroll position we just set ourselves in onStreamPatched; the resulting
+    // scroll event must not be mistaken for the reader turning around.
+    this.expectedScrollY = null
     this.boundsFrame = null
     this.syncFrame = null
 
@@ -45,6 +59,20 @@ export const InfiniteScroll = {
     this.refreshAnchor()
 
     this.onScroll = () => {
+      const y = window.scrollY
+
+      if (this.expectedScrollY !== null && Math.abs(y - this.expectedScrollY) < 1) {
+        this.expectedScrollY = null
+        this.lastScrollY = y
+        this.refreshAnchor()
+        return
+      }
+      this.expectedScrollY = null
+
+      if (y > this.lastScrollY) this.intent = "down"
+      else if (y < this.lastScrollY) this.intent = "up"
+      this.lastScrollY = y
+
       this.refreshAnchor()
       this.scheduleBoundsCheck()
     }
@@ -126,6 +154,7 @@ export const InfiniteScroll = {
     // viewport) pushes the second request again while it is still in flight.
     if (this.pending[direction]) return
 
+    this.intent = direction
     this.refreshAnchor()
     this.setLoading(true)
     this.pending[direction] = setTimeout(() => this.settle(direction), PENDING_TIMEOUT_MS)
@@ -163,21 +192,32 @@ export const InfiniteScroll = {
   },
 
   checkBounds() {
-    // Query the DOM fresh: the sentinels are conditional and a patch can
-    // replace them, and a detached node reports a zero rect (which would look
-    // like "always in range").
-    const bottom = this.el.querySelector('[data-role="bottom-sentinel"]')
+    // Before the reader has scrolled, prefer the top bound if the window was
+    // restored in the middle of the feed (top sentinel in range), otherwise
+    // fill downwards. Once a direction is known, ignore the other bound: a
+    // re-pin after a trim would otherwise immediately undo the load.
+    if (this.intent !== "down") {
+      const top = this.el.querySelector('[data-role="top-sentinel"]')
 
-    if (bottom && bottom.isConnected) {
-      const rect = bottom.getBoundingClientRect()
-      if (rect.top < window.innerHeight + BUFFER_PX) this.load("down")
+      if (top && top.isConnected) {
+        const rect = top.getBoundingClientRect()
+        if (rect.bottom > -BUFFER_PX) {
+          this.load("up")
+          return
+        }
+      }
     }
 
-    const top = this.el.querySelector('[data-role="top-sentinel"]')
+    if (this.intent !== "up") {
+      // Query the DOM fresh: the sentinels are conditional and a patch can
+      // replace them, and a detached node reports a zero rect (which would look
+      // like "always in range").
+      const bottom = this.el.querySelector('[data-role="bottom-sentinel"]')
 
-    if (top && top.isConnected) {
-      const rect = top.getBoundingClientRect()
-      if (rect.bottom > -BUFFER_PX) this.load("up")
+      if (bottom && bottom.isConnected) {
+        const rect = bottom.getBoundingClientRect()
+        if (rect.top < window.innerHeight + BUFFER_PX) this.load("down")
+      }
     }
   },
 
@@ -190,7 +230,10 @@ export const InfiniteScroll = {
         this.anchor.el.getBoundingClientRect().top + window.scrollY - this.anchor.docTop
 
       if (delta !== 0) {
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+        this.expectedScrollY = Math.max(0, Math.min(window.scrollY + delta, maxScroll))
         window.scrollBy(0, delta)
+        this.lastScrollY = window.scrollY
         this.anchor.docTop += delta
       }
     }
