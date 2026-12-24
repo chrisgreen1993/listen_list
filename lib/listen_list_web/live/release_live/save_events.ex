@@ -36,10 +36,13 @@ defmodule ListenListWeb.ReleaseLive.SaveEvents do
         pending_release = Releases.get_public_release(id)
 
         socket =
-          Phoenix.Component.assign(socket, :account_modal, %{
-            release_id: id,
-            pending_release: pending_release
-          })
+          Phoenix.Component.assign(socket,
+            release: nil,
+            account_modal: %{
+              release_id: id,
+              pending_release: pending_release
+            }
+          )
 
         {:noreply, socket, nil}
 

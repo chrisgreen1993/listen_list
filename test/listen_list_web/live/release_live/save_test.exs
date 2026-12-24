@@ -88,6 +88,22 @@ defmodule ListenListWeb.ReleaseLive.SaveTest do
       refute has_element?(view, "#account_modal_name")
       assert Repo.aggregate(SavedRelease, :count) == 0
     end
+
+    test "replaces the release details modal with the account modal when signed out", %{
+      conn: conn
+    } do
+      [release] = create_period_releases(1)
+      {:ok, view, _html} = live(conn, period_path())
+
+      view |> element(~s|a[phx-value-id="#{release.id}"]|) |> render_click()
+      assert has_element?(view, "#release-modal-title", release.album)
+
+      view |> element("#save-modal-#{release.id}") |> render_click()
+
+      refute has_element?(view, "#release-modal-title")
+      assert has_element?(view, "#account-modal-title", "Sign in or sign up")
+      assert has_element?(view, "#account-modal-pending-release", release.album)
+    end
   end
 
   describe "signed in" do
