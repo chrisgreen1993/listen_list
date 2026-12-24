@@ -14,7 +14,7 @@ defmodule ListenList.ReleasesFixtures do
         artist: "some artist",
         album: "some album",
         url: "some url",
-        reddit_id: "some reddit_id",
+        reddit_id: "reddit-#{System.unique_integer([:positive])}",
         score: 1,
         post_url: "some post_url",
         thumbnail_url: "some thumbnail_url",

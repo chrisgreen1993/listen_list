@@ -2,9 +2,9 @@ defmodule ListenListWeb.ReleaseLive.Index do
   use ListenListWeb, :live_view
 
   alias ListenList.Releases
-  alias ListenList.Subscribers
-  alias ListenList.Subscribers.Subscriber
+  alias ListenList.SavedReleases
   alias ListenList.Utils.Time
+  alias ListenListWeb.ReleaseLive.SaveEvents
 
   # Periods fetched per window, and how many periods the stream keeps in the DOM.
   @max_periods 5
@@ -32,8 +32,8 @@ defmodule ListenListWeb.ReleaseLive.Index do
        start_of_releases?: true,
        end_of_releases?: false,
        release: nil,
-       subscribe_modal?: false,
-       subscribe_form: new_subscribe_form()
+       saved_ids: MapSet.new(),
+       account_modal: nil
      )
      |> stream_configure(:releases, dom_id: &"releases-#{&1.period_end}")}
   end
@@ -116,12 +116,12 @@ defmodule ListenListWeb.ReleaseLive.Index do
     end
   end
 
-  def handle_event("show_subscribe_modal", _params, socket) do
-    {:noreply, assign(socket, subscribe_modal?: true, subscribe_form: new_subscribe_form())}
+  def handle_event("show_account_modal", _params, socket) do
+    {:noreply, assign(socket, :account_modal, %{release_id: nil, pending_release: nil})}
   end
 
-  def handle_event("hide_subscribe_modal", _params, socket) do
-    {:noreply, assign(socket, subscribe_modal?: false)}
+  def handle_event("hide_account_modal", _params, socket) do
+    {:noreply, assign(socket, :account_modal, nil)}
   end
 
   def handle_event("show_release_modal", %{"id" => id}, socket) do
@@ -129,34 +129,54 @@ defmodule ListenListWeb.ReleaseLive.Index do
     {:noreply, assign(socket, release: release)}
   end
 
+  def handle_event("toggle_save", %{"id" => id}, socket) do
+    case SaveEvents.handle_toggle(socket, id) do
+      {:noreply, socket, {:updated, release, _saved?}} ->
+        {:noreply, refresh_period_block(socket, release)}
+
+      {:noreply, socket, nil} ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("hide_release_modal", _params, socket) do
     {:noreply, assign(socket, release: nil)}
   end
 
-  def handle_event("create_subscriber", %{"subscriber" => subscriber_params}, socket) do
-    case Subscribers.create_subscriber_and_send_confirmation_email(subscriber_params) do
-      {:ok, _subscriber} ->
-        {:noreply,
-         socket
-         |> assign(subscribe_modal?: false, subscribe_form: new_subscribe_form())
-         |> put_flash(:info, "We've sent you a confirmation email.")}
+  defp merge_saved_ids(socket, periods) do
+    ids = for period <- periods, release <- period.releases, do: release.id
+    saved_ids = SavedReleases.saved_release_ids(socket.assigns.current_scope, ids)
 
-      {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply,
-         socket
-         |> assign(subscribe_form: to_form(changeset, as: :subscriber))
-         |> put_flash(:error, "Please check the highlighted fields and try again.")}
-
-      {:error, _reason} ->
-        {:noreply,
-         put_flash(socket, :error, "Looks like something went wrong, please try again.")}
-    end
+    assign(socket, :saved_ids, MapSet.union(socket.assigns.saved_ids, saved_ids))
   end
 
-  defp new_subscribe_form(attrs \\ %{}) do
-    %Subscriber{}
-    |> Subscribers.change_subscriber(attrs)
-    |> to_form(as: :subscriber)
+  # Reinsert only the period block that owns the toggled release, by its
+  # existing stream dom_id, so pagination, window cursors and scroll stay put.
+  defp refresh_period_block(socket, release) do
+    %{selected_period: period, window: window, max_per_period: max_per_period} =
+      socket.assigns
+
+    period_end =
+      release.post_created_at
+      |> Time.end_of_release_period(period)
+      |> DateTime.to_date()
+
+    if period_end in window do
+      end_date = DateTime.new!(period_end, ~T[00:00:00], "Etc/UTC")
+
+      case Releases.list_top_releases_grouped_by_period(end_date, period,
+             max_per_period: max_per_period,
+             max_periods: 1
+           ) do
+        [%{period_end: ^period_end} = block] ->
+          stream_insert(socket, :releases, block, update_only: true)
+
+        _ ->
+          socket
+      end
+    else
+      socket
+    end
   end
 
   # Fetches a period window and streams it, keeping the window bookkeeping in
@@ -183,6 +203,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
     ]
 
     fetch = Releases.fetch_period_window(end_date, period, window, fetch_opts)
+    socket = merge_saved_ids(socket, fetch.periods)
 
     case {direction, fetch.periods} do
       {:replace, []} ->

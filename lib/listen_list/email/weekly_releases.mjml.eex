@@ -19,7 +19,7 @@
         <mj-text css-class="primary-blue" align="center" font-size="30px" font-weight="bold">Listen List</mj-text>
         <mj-divider border-color="rgb(59, 130, 246)" padding-bottom="20px"></mj-divider>
         <mj-text>Hey %recipient.name%!</mj-text>
-        <mj-text>It's that time of week again! Here's the best new albums this week!</mj-text>
+        <mj-text>It's that time of the week again! Here's the best new albums this week!</mj-text>
       </mj-column>
     </mj-section>
     <%= for release <- @releases do %>

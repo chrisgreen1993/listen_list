@@ -8,6 +8,7 @@ defmodule ListenList.MixProject do
       elixir: "~> 1.20",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
+      listeners: [Phoenix.CodeReloader],
       aliases: aliases(),
       deps: deps()
     ]
@@ -33,6 +34,7 @@ defmodule ListenList.MixProject do
   defp deps do
     [
       {:phoenix, "~> 1.8"},
+      {:remote_ip, "~> 1.3"},
       {:phoenix_ecto, "~> 4.7"},
       {:ecto_sql, "~> 3.15"},
       {:postgrex, "~> 0.23"},

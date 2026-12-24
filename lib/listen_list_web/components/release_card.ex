@@ -1,15 +1,18 @@
 defmodule ListenListWeb.Components.ReleaseCard do
   use Phoenix.Component
+  import ListenListWeb.Components.SaveButton
 
   attr :release, :map
   attr :on_click, :string
+  attr :on_toggle, :string, default: "toggle_save"
+  attr :saved?, :boolean, default: false
   attr :lazy_load?, :boolean, default: false
   attr :rest, :global
 
   def release_card(assigns) do
     ~H"""
     <article
-      class="group rotate-0 border-2 border-ink bg-paper p-2 shadow-sticker-lg transition-[transform,box-shadow] duration-200 hover:!rotate-0 hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-card-hover sm:p-2.5 sm:shadow-card [&:nth-child(5n+1)]:-rotate-[0.5deg] [&:nth-child(5n+2)]:rotate-[0.45deg] [&:nth-child(5n+3)]:-rotate-[0.3deg] [&:nth-child(5n+4)]:rotate-[0.55deg] [&:nth-child(5n+5)]:-rotate-[0.45deg]"
+      class="group relative rotate-0 border-2 border-ink bg-paper p-2 shadow-sticker-lg transition-[transform,box-shadow] duration-200 hover:!rotate-0 hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-card-hover sm:p-2.5 sm:shadow-card [&:nth-child(5n+1)]:-rotate-[0.5deg] [&:nth-child(5n+2)]:rotate-[0.45deg] [&:nth-child(5n+3)]:-rotate-[0.3deg] [&:nth-child(5n+4)]:rotate-[0.55deg] [&:nth-child(5n+5)]:-rotate-[0.45deg]"
       {@rest}
     >
       <.link class="flex h-full flex-col" phx-click={@on_click} phx-value-id={@release.id}>
@@ -45,6 +48,14 @@ defmodule ListenListWeb.Components.ReleaseCard do
           </p>
         </div>
       </.link>
+      <div class="absolute left-[13px] top-[13px] z-[3]">
+        <.save_button
+          id={"save-card-#{@release.id}"}
+          release={@release}
+          saved?={@saved?}
+          on_toggle={@on_toggle}
+        />
+      </div>
     </article>
     """
   end

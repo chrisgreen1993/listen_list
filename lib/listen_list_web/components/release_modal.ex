@@ -5,9 +5,12 @@ defmodule ListenListWeb.Components.ReleaseModal do
   alias ListenListWeb.Components.ReleaseEmbed
   import ListenListWeb.Components.ReleaseEmbed, only: [release_embed: 1]
   import ListenListWeb.CoreComponents
+  import ListenListWeb.Components.SaveButton
 
   attr :release, :map
   attr :on_cancel, :string
+  attr :on_toggle, :string, default: "toggle_save"
+  attr :saved?, :boolean, default: false
 
   def release_modal(assigns) do
     assigns = assign(assigns, :embed?, ReleaseEmbed.embed?(assigns.release))
@@ -26,6 +29,14 @@ defmodule ListenListWeb.Components.ReleaseModal do
       >
         {@release.artist}
       </p>
+      <div class="mt-3">
+        <.save_button
+          id={"save-modal-#{@release.id}"}
+          release={@release}
+          saved?={@saved?}
+          on_toggle={@on_toggle}
+        />
+      </div>
       <!-- Keep the Bandcamp player at its playable width, but allow scrolling on narrow screens. -->
       <div :if={@embed?} class="mt-4 overflow-x-auto">
         <div class="flex justify-start sm:justify-center">

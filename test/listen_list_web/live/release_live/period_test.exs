@@ -43,18 +43,14 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     refute has_element?(view, ~s|a[href="/?period=month"].bg-forest|)
   end
 
-  test "shows validation errors in the subscribe modal", %{conn: conn} do
+  test "account actions open the email-only account modal", %{conn: conn} do
     {:ok, view, _html} = live(conn, period_path())
 
-    view |> element(~s|button[phx-click="show_subscribe_modal"]|) |> render_click()
+    view |> element("#nav-newsletter") |> render_click()
 
-    view
-    |> form("#subscribe-modal form", %{
-      "subscriber" => %{"name" => "   ", "email" => "someone@example.com"}
-    })
-    |> render_submit()
-
-    assert has_element?(view, "#subscriber_name-error")
+    assert has_element?(view, "#account-modal-title", "Sign in or sign up")
+    assert has_element?(view, ~s|#account_modal_form input#account_modal_email[required]|)
+    refute has_element?(view, "#account_modal_name")
   end
 
   test "renders the first window of releases", %{conn: conn} do

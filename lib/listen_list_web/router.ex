@@ -1,6 +1,8 @@
 defmodule ListenListWeb.Router do
   use ListenListWeb, :router
 
+  import ListenListWeb.UserAuth
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -8,6 +10,7 @@ defmodule ListenListWeb.Router do
     plug :put_root_layout, html: {ListenListWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+    plug :fetch_current_scope_for_user
   end
 
   pipeline :api do
@@ -15,26 +18,35 @@ defmodule ListenListWeb.Router do
   end
 
   scope "/", ListenListWeb do
-    pipe_through :browser
+    pipe_through [:browser, :require_authenticated_user]
 
-    live "/", ReleaseLive.Index, :index
-    live "/releases", ReleaseLive.Period, :index
-    get "/subscribers/confirm/:token", SubscriberController, :confirm
-    get "/subscribers/unsubscribe/:token", SubscriberController, :unsubscribe
+    live_session :require_authenticated_user,
+      on_mount: [{ListenListWeb.UserAuth, :require_authenticated}] do
+      live "/saved", ReleaseLive.Saved, :index
+      live "/account", UserLive.Account, :index
+    end
+
+    delete "/users/account", UserSessionController, :delete_account
   end
 
-  # Other scopes may use custom stacks.
-  # scope "/api", ListenListWeb do
-  #   pipe_through :api
-  # end
+  scope "/", ListenListWeb do
+    pipe_through :browser
 
-  # Enable LiveDashboard and Swoosh mailbox preview in development
+    live_session :current_user,
+      on_mount: [{ListenListWeb.UserAuth, :mount_current_scope}] do
+      live "/", ReleaseLive.Index, :index
+      live "/releases", ReleaseLive.Period, :index
+      live "/users/log-in/:token", UserLive.Confirmation, :new
+    end
+
+    get "/newsletter/unsubscribe/:token", NewsletterController, :unsubscribe
+
+    post "/users/log-in", UserSessionController, :request_login
+    post "/users/log-in/confirm", UserSessionController, :create
+    delete "/users/log-out", UserSessionController, :delete
+  end
+
   if Application.compile_env(:listen_list, :dev_routes) do
-    # If you want to use the LiveDashboard in production, you should put
-    # it behind authentication and allow only admins to access it.
-    # If your application does not have an admins-only section yet,
-    # you can use Plug.BasicAuth to set up some basic authentication
-    # as long as you are also using SSL (which you should anyway).
     import Phoenix.LiveDashboard.Router
 
     scope "/dev" do

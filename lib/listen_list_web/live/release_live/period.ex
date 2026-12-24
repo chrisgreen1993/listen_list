@@ -1,9 +1,9 @@
 defmodule ListenListWeb.ReleaseLive.Period do
   use ListenListWeb, :live_view
   alias ListenList.Releases
-  alias ListenList.Subscribers
-  alias ListenList.Subscribers.Subscriber
+  alias ListenList.SavedReleases
   alias ListenList.Utils.Time
+  alias ListenListWeb.ReleaseLive.SaveEvents
 
   # Releases fetched per page, and how many pages the stream keeps in the DOM.
   @per_page 20
@@ -26,8 +26,8 @@ defmodule ListenListWeb.ReleaseLive.Period do
        start_of_releases?: true,
        end_of_releases?: false,
        release: nil,
-       subscribe_modal?: false,
-       subscribe_form: new_subscribe_form()
+       saved_ids: MapSet.new(),
+       account_modal: nil
      )}
   end
 
@@ -87,47 +87,31 @@ defmodule ListenListWeb.ReleaseLive.Period do
     end
   end
 
+  def handle_event("show_account_modal", _params, socket) do
+    {:noreply, assign(socket, :account_modal, %{release_id: nil, pending_release: nil})}
+  end
+
+  def handle_event("hide_account_modal", _params, socket) do
+    {:noreply, assign(socket, :account_modal, nil)}
+  end
+
   def handle_event("show_release_modal", %{"id" => id}, socket) do
     release = Releases.get_release!(id)
     {:noreply, assign(socket, release: release)}
   end
 
-  def handle_event("hide_release_modal", _params, socket) do
-    {:noreply, assign(socket, release: nil)}
-  end
+  def handle_event("toggle_save", %{"id" => id}, socket) do
+    case SaveEvents.handle_toggle(socket, id) do
+      {:noreply, socket, {:updated, release, _saved?}} ->
+        {:noreply, stream_insert(socket, :releases, release, update_only: true)}
 
-  def handle_event("show_subscribe_modal", _params, socket) do
-    {:noreply, assign(socket, subscribe_modal?: true, subscribe_form: new_subscribe_form())}
-  end
-
-  def handle_event("hide_subscribe_modal", _params, socket) do
-    {:noreply, assign(socket, subscribe_modal?: false)}
-  end
-
-  def handle_event("create_subscriber", %{"subscriber" => subscriber_params}, socket) do
-    case Subscribers.create_subscriber_and_send_confirmation_email(subscriber_params) do
-      {:ok, _subscriber} ->
-        {:noreply,
-         socket
-         |> assign(subscribe_modal?: false, subscribe_form: new_subscribe_form())
-         |> put_flash(:info, "We've sent you a confirmation email.")}
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply,
-         socket
-         |> assign(subscribe_form: to_form(changeset, as: :subscriber))
-         |> put_flash(:error, "Please check the highlighted fields and try again.")}
-
-      {:error, _reason} ->
-        {:noreply,
-         put_flash(socket, :error, "Looks like something went wrong, please try again.")}
+      {:noreply, socket, nil} ->
+        {:noreply, socket}
     end
   end
 
-  defp new_subscribe_form(attrs \\ %{}) do
-    %Subscriber{}
-    |> Subscribers.change_subscriber(attrs)
-    |> to_form(as: :subscriber)
+  def handle_event("hide_release_modal", _params, socket) do
+    {:noreply, assign(socket, release: nil)}
   end
 
   # Builds the whole stream from a cursor: the page window starting at
@@ -149,6 +133,7 @@ defmodule ListenListWeb.ReleaseLive.Period do
       start_of_releases?: first_page == 1,
       end_of_releases?: length(last_items) < @per_page
     )
+    |> replace_saved_ids(releases)
     |> stream(:releases, releases, reset: true, at: -1, limit: -stream_limit())
   end
 
@@ -164,6 +149,7 @@ defmodule ListenListWeb.ReleaseLive.Period do
         socket
         |> assign(last_page: page, end_of_releases?: length(releases) < @per_page)
         |> trim_window(:append)
+        |> merge_saved_ids(releases)
         |> stream(:releases, releases, at: -1, limit: -stream_limit())
     end
   end
@@ -177,8 +163,21 @@ defmodule ListenListWeb.ReleaseLive.Period do
         socket
         |> assign(first_page: page, start_of_releases?: page == 1)
         |> trim_window(:prepend)
+        |> merge_saved_ids(releases)
         |> stream(:releases, Enum.reverse(releases), at: 0, limit: stream_limit())
     end
+  end
+
+  defp replace_saved_ids(socket, releases) do
+    ids = Enum.map(releases, & &1.id)
+    saved_ids = SavedReleases.saved_release_ids(socket.assigns.current_scope, ids)
+    assign(socket, :saved_ids, saved_ids)
+  end
+
+  defp merge_saved_ids(socket, releases) do
+    ids = Enum.map(releases, & &1.id)
+    saved_ids = SavedReleases.saved_release_ids(socket.assigns.current_scope, ids)
+    assign(socket, :saved_ids, MapSet.union(socket.assigns.saved_ids, saved_ids))
   end
 
   defp fetch_page(socket, page) do

@@ -3,23 +3,23 @@ defmodule ListenList.Email.WeeklyReleases do
   use ListenListWeb, :html
   import Swoosh.Email
 
-  def create(subscribers, releases) do
-    recipients = Enum.map(subscribers, &{&1.name, &1.email})
+  def create(recipients, releases) do
+    to_recipients = Enum.map(recipients, &{&1.name, &1.email})
 
     # In order to send bulk emails with a single api call to MailGun,
     # we need to provide these recipient variables which we use in the template as
     # %recipient.name% etc which mailgun then replaces.
     recipient_vars =
-      Enum.into(subscribers, %{}, fn subscriber ->
-        {subscriber.email, %{name: subscriber.name, unsubscribe_token: subscriber.token}}
+      Enum.into(recipients, %{}, fn recipient ->
+        {recipient.email, %{name: recipient.name, unsubscribe_token: recipient.token}}
       end)
 
     base_url = ListenListWeb.Endpoint.url()
-    unsubscribe_path = "/subscribers/unsubscribe/"
+    unsubscribe_path = "/newsletter/unsubscribe/"
     unsubscribe_url = base_url <> unsubscribe_path
 
     new()
-    |> to(recipients)
+    |> to(to_recipients)
     |> from({"Listen List", "notifications@mail.listenlist.app"})
     |> subject("This week's best new music! | Listen List")
     |> html_body(
