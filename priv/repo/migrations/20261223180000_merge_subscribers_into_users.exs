@@ -15,7 +15,12 @@ defmodule ListenList.Repo.Migrations.MergeSubscribersIntoUsers do
     execute("""
     INSERT INTO users (email, name, weekly_emails, confirmed_at, inserted_at, updated_at)
     SELECT s.email, s.name, TRUE, s.confirmed_at, s.inserted_at, s.updated_at
-    FROM subscribers AS s
+    FROM (
+      SELECT DISTINCT ON (lower(email))
+        email, name, confirmed_at, inserted_at, updated_at, id
+      FROM subscribers
+      ORDER BY lower(email), confirmed_at DESC NULLS LAST, updated_at DESC NULLS LAST, id DESC
+    ) AS s
     ON CONFLICT (email) DO UPDATE SET
       name = COALESCE(users.name, EXCLUDED.name),
       weekly_emails = TRUE,

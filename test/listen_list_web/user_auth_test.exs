@@ -204,12 +204,21 @@ defmodule ListenListWeb.UserAuthTest do
       offset_user_token(token, -10, :day)
       {user, _} = Accounts.get_user_by_session_token(token)
 
+      ListenListWeb.Endpoint.subscribe("users_sessions:#{Base.url_encode64(token)}")
+
       conn =
         conn
         |> put_session(:user_token, token)
         |> put_session(:user_remember_me, true)
         |> put_req_cookie(@remember_me_cookie, signed_token)
         |> UserAuth.fetch_current_scope_for_user([])
+
+      assert_receive %Phoenix.Socket.Broadcast{
+        event: "disconnect",
+        topic: "users_sessions:" <> _
+      }
+
+      refute Accounts.get_user_by_session_token(token)
 
       assert conn.assigns.current_scope.user.id == user.id
       assert conn.assigns.current_scope.user.authenticated_at == user.authenticated_at

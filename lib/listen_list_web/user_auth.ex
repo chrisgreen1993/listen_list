@@ -110,6 +110,7 @@ defmodule ListenListWeb.UserAuth do
   # function will clear the session to avoid fixation attacks. See the
   # renew_session function to customize this behaviour.
   defp create_or_extend_session(conn, user, params) do
+    revoke_previous_session_token(conn)
     token = Accounts.generate_user_session_token(user)
     remember_me = get_session(conn, :user_remember_me)
 
@@ -117,6 +118,20 @@ defmodule ListenListWeb.UserAuth do
     |> renew_session(user)
     |> put_token_in_session(token)
     |> maybe_write_remember_me_cookie(token, params, remember_me)
+  end
+
+  # Rotating a session must invalidate the old token and disconnect LiveViews
+  # connected with it, otherwise they stay authenticated after sign-out.
+  defp revoke_previous_session_token(conn) do
+    case get_session(conn, :user_token) do
+      nil ->
+        :ok
+
+      token ->
+        Accounts.delete_user_session_token(token)
+        socket_id = get_session(conn, :live_socket_id) || user_session_topic(token)
+        ListenListWeb.Endpoint.broadcast(socket_id, "disconnect", %{})
+    end
   end
 
   # Do not renew session if the user is already logged in
