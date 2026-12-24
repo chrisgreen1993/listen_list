@@ -4,6 +4,7 @@ defmodule ListenList.Accounts do
   """
 
   import Ecto.Query, warn: false
+  require Logger
   alias ListenList.Repo
 
   alias ListenList.Accounts.{User, UserToken, UserNotifier, WeeklyEmailToken}
@@ -220,9 +221,16 @@ defmodule ListenList.Accounts do
     with {:ok, email} <- normalize_email(email),
          {:ok, result} <- issue_throttled_login_token(email, ip, opts) do
       case result do
-        {user, encoded_token} ->
-          UserNotifier.deliver_login_instructions(user, magic_link_url_fun.(encoded_token))
-          :ok
+        {user, encoded_token, token_id} ->
+          case UserNotifier.deliver_login_instructions(user, magic_link_url_fun.(encoded_token)) do
+            {:ok, _email} ->
+              :ok
+
+            {:error, reason} ->
+              Logger.error("Failed to deliver sign-in link: #{inspect(reason)}")
+              Repo.delete_all(from token in UserToken, where: token.id == ^token_id)
+              :ok
+          end
 
         :throttled ->
           :ok
@@ -273,8 +281,8 @@ defmodule ListenList.Accounts do
           {encoded_token, user_token} =
             build_login_token(user, Keyword.put(opts, :requested_ip, ip))
 
-          Repo.insert!(user_token)
-          {:ok, {user, encoded_token}}
+          user_token = Repo.insert!(user_token)
+          {:ok, {user, encoded_token, user_token.id}}
         end
       end
     end)

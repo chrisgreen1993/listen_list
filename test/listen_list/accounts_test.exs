@@ -133,6 +133,43 @@ defmodule ListenList.AccountsTest do
                10
     end
 
+    test "failed email delivery does not consume the rate-limit allowance" do
+      Swoosh.Adapters.Test.fail_next_delivery(:timeout)
+
+      assert :ok =
+               Accounts.request_login_instructions(
+                 "delivery-failure@example.com",
+                 "203.0.113.30",
+                 &"[TOKEN]#{&1}[TOKEN]"
+               )
+
+      user = Repo.get_by!(User, email: "delivery-failure@example.com")
+
+      assert Repo.aggregate(
+               from(token in UserToken,
+                 where: token.context == "login" and token.user_id == ^user.id
+               ),
+               :count
+             ) == 0
+
+      # The full three-link allowance is still available after the failed send.
+      for _ <- 1..3 do
+        assert :ok =
+                 Accounts.request_login_instructions(
+                   "delivery-failure@example.com",
+                   "203.0.113.30",
+                   &"[TOKEN]#{&1}[TOKEN]"
+                 )
+      end
+
+      assert Repo.aggregate(
+               from(token in UserToken,
+                 where: token.context == "login" and token.user_id == ^user.id
+               ),
+               :count
+             ) == 3
+    end
+
     test "old login tokens are pruned when a new link is requested" do
       assert :ok =
                Accounts.request_login_instructions(
