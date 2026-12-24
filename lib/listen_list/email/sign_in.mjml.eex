@@ -1,0 +1,20 @@
+<mjml>
+  <mj-head>
+    <mj-title>Sign in to Listen List</mj-title>
+    <mj-attributes>
+      <mj-all font-family="ui-monospace, SFMono-Regular, Menlo, monospace" />
+      <mj-text font-size="16px" line-height="1.5" />
+      <mj-button font-size="16px" background-color="#e0562a" color="#f6f0e4" font-weight="bold" border="2px solid #17130f" inner-padding="12px 20px" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body background-color="#f6f0e4">
+    <mj-section>
+      <mj-column border="2px solid #17130f" padding="16px">
+        <mj-text font-family="Georgia, serif" font-size="36px" font-weight="bold" color="#17130f">Listen List</mj-text>
+        <mj-text>Use this link to sign in or confirm your account. It expires in 15 minutes and can only be used once.</mj-text>
+        <mj-button href="<%= @sign_in_url %>">Sign in to Listen List</mj-button>
+        <mj-text font-size="12px" color="#6f665b">If you didn't request this link, you can ignore this email.</mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

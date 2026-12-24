@@ -1,4 +1,9 @@
-<.site_nav period={@selected_period} patch? />
+<.site_nav
+  period={@selected_period}
+  patch?
+  current_scope={@current_scope}
+  account_modal={@account_modal}
+/>
 
 <div
   id="feed"
@@ -24,7 +29,13 @@
       />
 
       <div class="grid grid-cols-1 gap-x-[14px] gap-y-6 pb-8 sm:grid-cols-2 md:grid-cols-3 md:gap-x-[22px] md:gap-y-[30px] lg:grid-cols-5">
-        <.release_card :for={release <- releases} release={release} on_click="show_release_modal" />
+        <.release_card
+          :for={release <- releases}
+          release={release}
+          on_click="show_release_modal"
+          saved?={MapSet.member?(@saved_ids, release.id)}
+          on_toggle="toggle_save"
+        />
       </div>
     </div>
   </div>
@@ -39,10 +50,10 @@
   </div>
 </div>
 
-<.subscribe_modal
-  :if={@subscribe_modal?}
-  form={@subscribe_form}
-  on_cancel="hide_subscribe_modal"
-  on_submit="create_subscriber"
+<.release_modal
+  :if={@release}
+  release={@release}
+  saved?={MapSet.member?(@saved_ids, @release.id)}
+  on_toggle="toggle_save"
+  on_cancel="hide_release_modal"
 />
-<.release_modal :if={@release} release={@release} on_cancel="hide_release_modal" />

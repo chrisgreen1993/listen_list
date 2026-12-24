@@ -18,7 +18,7 @@ module.exports = {
         cream: "#f2e7cf",
         paper: "#fff9ec",
         ink: "#17130f",
-        muted: "#6c6253",
+        muted: "#5a5043",
         accent: "#e0562a",
         forest: "#1f4d3a",
         sun: "#f2c14e",

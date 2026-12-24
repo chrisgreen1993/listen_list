@@ -1,28 +1,27 @@
 defmodule ListenList.Jobs.WeeklyEmailJob do
+  alias ListenList.Accounts
+  alias ListenList.Accounts.WeeklyEmailToken
+  alias ListenList.Email
   alias ListenList.Mailer
   alias ListenList.Releases
-  alias ListenList.Email
-  alias ListenList.Subscribers
   require Logger
 
   def run do
-    subscribers =
-      Subscribers.list_confirmed_subscribers()
-      |> Enum.map(fn subscriber ->
-        token = Subscribers.Token.sign_unsubscribe_token(subscriber.id)
-
+    recipients =
+      Accounts.list_confirmed_weekly_email_users()
+      |> Enum.map(fn user ->
         %{
-          email: subscriber.email,
-          name: subscriber.name,
-          token: token
+          email: user.email,
+          name: user.name || "there",
+          token: WeeklyEmailToken.sign_unsubscribe_token(user.id)
         }
       end)
 
-    Logger.info("Sending weekly email to #{length(subscribers)} subscribers")
+    Logger.info("Sending weekly email to #{length(recipients)} accounts")
     releases = Releases.list_top_releases_for_weekly_email()
 
     if releases do
-      Email.weekly_releases(subscribers, releases) |> Mailer.deliver!()
+      Email.weekly_releases(recipients, releases) |> Mailer.deliver!()
 
       Logger.info("Weekly email sent")
     else

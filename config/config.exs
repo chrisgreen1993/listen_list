@@ -7,6 +7,19 @@
 # General application configuration
 import Config
 
+config :listen_list, :scopes,
+  user: [
+    default: true,
+    module: ListenList.Accounts.Scope,
+    assign_key: :current_scope,
+    access_path: [:user, :id],
+    schema_key: :user_id,
+    schema_type: :id,
+    schema_table: :users,
+    test_data_fixture: ListenList.AccountsFixtures,
+    test_setup_helper: :register_and_log_in_user
+  ]
+
 config :listen_list,
   ecto_repos: [ListenList.Repo],
   generators: [timestamp_type: :utc_datetime_usec]

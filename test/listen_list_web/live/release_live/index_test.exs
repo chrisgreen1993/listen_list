@@ -173,29 +173,27 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, ~s|a[href="/?period=week"].bg-forest|)
   end
 
-  test "shows validation errors in the subscribe modal and keeps the email", %{conn: conn} do
+  test "account buttons open the single email-only account modal", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    view |> element(~s|button[phx-click="show_subscribe_modal"]|) |> render_click()
+    assert has_element?(view, ~s|button#nav-newsletter|, "Send me new music")
+    assert has_element?(view, ~s|button#top-signin|, "Sign in")
+    assert has_element?(view, ~s|button#nav-saved|, "Saved")
+    refute has_element?(view, "#account-modal-title")
 
-    assert has_element?(view, "#subscribe-modal-title")
-    assert has_element?(view, "#subscribe-modal-description")
+    html = view |> element("#nav-newsletter") |> render_click()
 
-    view
-    |> form("#subscribe-modal form", %{
-      "subscriber" => %{"name" => "   ", "email" => "someone@example.com"}
-    })
-    |> render_submit()
+    assert html =~ ~s(id="account-modal-title")
+    assert html =~ ~s(id="account-modal-description")
+    assert has_element?(view, ~s|#account_modal_form[action="/users/log-in"][method="post"]|)
+    assert has_element?(view, ~s|input#account_modal_email[name="user[email]"][required]|)
+    refute has_element?(view, "#account_modal_name")
+    refute has_element?(view, "#account-modal-switch")
+    assert html =~ "flex flex-col gap-5"
+    assert html =~ ~s(name="_csrf_token")
 
-    assert has_element?(view, "#subscribe-modal")
-
-    assert has_element?(
-             view,
-             ~s|input#subscriber_name[aria-invalid="true"][aria-describedby="subscriber_name-error"]|
-           )
-
-    assert has_element?(view, "#subscriber_name-error")
-    assert has_element?(view, ~s|input#subscriber_email[value="someone@example.com"]|)
+    render_click(view, "hide_account_modal", %{})
+    refute has_element?(view, "#account-modal-title")
   end
 
   describe "release modal" do

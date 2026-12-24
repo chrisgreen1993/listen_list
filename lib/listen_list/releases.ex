@@ -14,6 +14,14 @@ defmodule ListenList.Releases do
   require ListenList.Releases.Macros
   require Logger
 
+  @public_import_statuses [:manual, :auto]
+
+  @doc """
+  Import statuses that are eligible to appear in public browse, saved lists,
+  and saved-release operations.
+  """
+  def public_import_statuses, do: @public_import_statuses
+
   @doc """
   Returns the list of releases.
 
@@ -42,7 +50,7 @@ defmodule ListenList.Releases do
     query =
       from r in Release,
         select: [:id, :thumbnail_url, :artist, :album, :score, :post_url, :url, :post_created_at],
-        where: r.import_status in [:manual, :auto],
+        where: r.import_status in ^@public_import_statuses,
         where: r.post_created_at >= ^start_date,
         where: r.post_created_at < ^end_date,
         # Use id so we have consistent ordering for the same scores
@@ -177,7 +185,7 @@ defmodule ListenList.Releases do
     releases =
       from r in Release,
         select: [:id, :thumbnail_url, :artist, :album, :score, :post_url, :url, :post_created_at],
-        where: r.import_status in [:manual, :auto],
+        where: r.import_status in ^@public_import_statuses,
         where: r.post_created_at >= parent_as(:interval).start_date,
         where: r.post_created_at < parent_as(:interval).end_date,
         order_by: [desc: r.score, asc: r.id],
@@ -246,6 +254,19 @@ defmodule ListenList.Releases do
 
   """
   def get_release!(id), do: Repo.get!(Release, id)
+
+  @doc """
+  Gets a single publicly eligible release, or nil when it is missing or not
+  public.
+  """
+  def get_public_release(id) when is_integer(id) and id > 0 do
+    Repo.one(
+      from release in Release,
+        where: release.id == ^id and release.import_status in ^@public_import_statuses
+    )
+  end
+
+  def get_public_release(_id), do: nil
 
   @doc """
   Creates a release.
