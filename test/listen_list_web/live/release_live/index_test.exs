@@ -189,6 +189,12 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, ~s|a[href="/?period=week"].bg-forest|)
   end
 
+  test "falls back to week for an unknown period param", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/?period=bogus")
+
+    assert has_element?(view, ~s|a[href="/?period=week"][aria-current="page"].bg-forest|)
+  end
+
   test "account buttons open the single email-only account modal", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 

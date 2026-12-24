@@ -40,6 +40,10 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     assert html =~ "Top releases"
   end
 
+  test "redirects to the index for an unknown period", %{conn: conn} do
+    assert {:error, {:redirect, %{to: "/"}}} = live(conn, period_path(period: "bogus"))
+  end
+
   test "links period tabs to the index and marks the current period", %{conn: conn} do
     {:ok, view, _html} = live(conn, period_path())
 

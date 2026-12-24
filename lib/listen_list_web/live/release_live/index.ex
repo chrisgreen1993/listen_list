@@ -5,6 +5,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
   alias ListenList.SavedReleases
   alias ListenList.Utils.Time
   alias ListenListWeb.Components.SubredditFilter
+  alias ListenListWeb.PeriodParam
   alias ListenListWeb.ReleaseLive.SaveEvents
 
   # Periods fetched per window, and how many periods the stream keeps in the DOM.
@@ -43,7 +44,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
   @impl true
   def handle_params(params, _url, socket) do
-    period = Map.get(params, "period", "week") |> String.to_atom()
+    period = Map.get(params, "period", "week") |> PeriodParam.parse_or_default()
 
     max_per_period =
       case period do

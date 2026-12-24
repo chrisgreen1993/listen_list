@@ -4,6 +4,7 @@ defmodule ListenListWeb.ReleaseLive.Period do
   alias ListenList.SavedReleases
   alias ListenList.Utils.Time
   alias ListenListWeb.Components.SubredditFilter
+  alias ListenListWeb.PeriodParam
   alias ListenListWeb.ReleaseLive.SaveEvents
 
   # Releases fetched per page, and how many pages the stream keeps in the DOM.
@@ -41,31 +42,37 @@ defmodule ListenListWeb.ReleaseLive.Period do
 
   @impl true
   def handle_params(%{"start" => start, "end" => end_, "period" => period} = params, _url, socket) do
-    cursor = parse_page(params["page"])
-    selected_subreddits = SubredditFilter.parse(params["subreddits"])
+    case PeriodParam.parse(period) do
+      {:ok, period} ->
+        cursor = parse_page(params["page"])
+        selected_subreddits = SubredditFilter.parse(params["subreddits"])
 
-    bounds = %{
-      period: String.to_atom(period),
-      start_date: Timex.parse!(start, "{ISOdate}"),
-      end_date: Timex.parse!(end_, "{ISOdate}")
-    }
+        bounds = %{
+          period: period,
+          start_date: Timex.parse!(start, "{ISOdate}"),
+          end_date: Timex.parse!(end_, "{ISOdate}")
+        }
 
-    # The cursor only mirrors the window we already hold: this is the patch our
-    # own pagination pushed, so there is nothing to load. Anything else — a
-    # window that was never built, or one for different bounds or filters — is
-    # rebuilt, or the new heading would be rendered on top of the previous
-    # period's cards.
-    if same_window?(socket, bounds, cursor, selected_subreddits) do
-      {:noreply, socket}
-    else
-      {:noreply,
-       socket
-       |> assign(bounds)
-       |> assign(
-         selected_subreddits: selected_subreddits,
-         subreddit_param: SubredditFilter.to_param(selected_subreddits)
-       )
-       |> build_window(cursor)}
+        # The cursor only mirrors the window we already hold: this is the patch our
+        # own pagination pushed, so there is nothing to load. Anything else — a
+        # window that was never built, or one for different bounds or filters — is
+        # rebuilt, or the new heading would be rendered on top of the previous
+        # period's cards.
+        if same_window?(socket, bounds, cursor, selected_subreddits) do
+          {:noreply, socket}
+        else
+          {:noreply,
+           socket
+           |> assign(bounds)
+           |> assign(
+             selected_subreddits: selected_subreddits,
+             subreddit_param: SubredditFilter.to_param(selected_subreddits)
+           )
+           |> build_window(cursor)}
+        end
+
+      :error ->
+        {:noreply, redirect(socket, to: "/")}
     end
   end
 
