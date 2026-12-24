@@ -139,36 +139,52 @@ defmodule ListenList.Accounts do
     case UserToken.verify_magic_link_token_query(token) do
       {:ok, query} ->
         Repo.transact(fn ->
-          case query |> lock("FOR UPDATE") |> Repo.one() do
-            {%User{} = user, %UserToken{} = user_token} ->
-              pending_release_id = user_token.pending_release_id
-
-              case apply_new_account_profile(user, opts) do
-                {:ok, updated_user} when not is_nil(user.confirmed_at) ->
-                  Repo.delete!(user_token)
-                  {:ok, {updated_user, [], pending_release_id}}
-
-                {:ok, updated_user} ->
-                  {:ok, confirmed_user} =
-                    updated_user |> User.confirm_changeset() |> Repo.update()
-
-                  tokens = Repo.all_by(UserToken, user_id: user.id)
-
-                  Repo.delete_all(from(token in UserToken, where: token.user_id == ^user.id))
-
-                  {:ok, {confirmed_user, tokens, pending_release_id}}
-
-                {:error, _changeset} ->
-                  Repo.rollback(:invalid_profile)
-              end
-
-            nil ->
-              Repo.rollback(:not_found)
+          with {%User{} = user, _token} <- Repo.one(query),
+               {:ok, locked_user} <- lock_user_for_confirmation(user.id),
+               {_user, %UserToken{} = user_token} <-
+                 query |> lock("FOR UPDATE") |> Repo.one() do
+            confirm_user(locked_user, user_token, opts)
+          else
+            _ -> Repo.rollback(:not_found)
           end
         end)
 
       :error ->
         {:error, :not_found}
+    end
+  end
+
+  # Serialize concurrent confirmations for the same account by locking the user
+  # row before touching any token rows. Without this ordering, two different
+  # magic links for one unconfirmed account can deadlock on the shared user row
+  # and each other's tokens.
+  defp lock_user_for_confirmation(user_id) do
+    case Repo.one(from user in User, where: user.id == ^user_id, lock: "FOR UPDATE") do
+      %User{} = locked_user -> {:ok, locked_user}
+      nil -> :not_found
+    end
+  end
+
+  defp confirm_user(user, user_token, opts) do
+    pending_release_id = user_token.pending_release_id
+
+    case apply_new_account_profile(user, opts) do
+      {:ok, updated_user} when not is_nil(user.confirmed_at) ->
+        Repo.delete!(user_token)
+        {:ok, {updated_user, [], pending_release_id}}
+
+      {:ok, updated_user} ->
+        {:ok, confirmed_user} =
+          updated_user |> User.confirm_changeset() |> Repo.update()
+
+        tokens = Repo.all_by(UserToken, user_id: user.id)
+
+        Repo.delete_all(from(token in UserToken, where: token.user_id == ^user.id))
+
+        {:ok, {confirmed_user, tokens, pending_release_id}}
+
+      {:error, _changeset} ->
+        Repo.rollback(:invalid_profile)
     end
   end
 
