@@ -142,6 +142,40 @@ defmodule ListenList.SavedReleasesTest do
                [first.id]
     end
 
+    test "keyset pagination stays aligned when saves change ahead of the cursor", %{
+      scope: scope
+    } do
+      releases =
+        for i <- 1..5 do
+          release = release_fixture(%{album: "Cursor #{i}"})
+          {:ok, :saved} = SavedReleases.save_release(scope, release.id)
+          set_saved_time(release, DateTime.add(~U[2026-01-01 00:00:00.000000Z], i, :second))
+          release
+        end
+
+      [newest, second_newest, third | _] = Enum.reverse(releases)
+
+      first_page = SavedReleases.list_saved_release_entries(scope, limit: 2)
+      assert Enum.map(first_page, & &1.release.id) == [newest.id, second_newest.id]
+      cursor = List.last(first_page).cursor
+
+      # Another tab deletes a loaded save and adds a brand-new save.
+      new_release = release_fixture(%{album: "Cursor new"})
+      {:ok, :saved} = SavedReleases.save_release(scope, new_release.id)
+
+      Repo.delete_all(
+        from(saved in SavedRelease,
+          where: saved.user_id == ^scope.user.id and saved.release_id == ^newest.id
+        )
+      )
+
+      next_page =
+        SavedReleases.list_saved_release_entries(scope, limit: 2, before: cursor)
+
+      assert Enum.map(next_page, & &1.release.id) == [third.id, Enum.at(releases, 1).id]
+      refute Enum.any?(next_page, &(&1.release.id == second_newest.id))
+    end
+
     test "uses a stable id tiebreak for equal save times", %{scope: scope} do
       first = release_fixture()
       second = release_fixture()

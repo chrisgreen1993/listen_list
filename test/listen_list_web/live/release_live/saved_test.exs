@@ -132,6 +132,28 @@ defmodule ListenListWeb.ReleaseLive.SavedTest do
     refute has_element?(view, ~s|button[phx-click="next_page"]|)
   end
 
+  test "load more stays aligned when saves change in another tab", %{
+    conn: conn,
+    scope: scope
+  } do
+    releases = make_saved_releases(scope, 25)
+    newest = Enum.at(releases, 24)
+    just_beyond_first_page = Enum.at(releases, 4)
+    oldest = hd(releases)
+
+    {:ok, view, _html} = live(conn, ~p"/saved")
+    assert has_element?(view, "#saved-#{newest.id}")
+
+    # Simulate another tab deleting a save from the already-loaded first page.
+    Repo.delete_all(from(saved in SavedRelease, where: saved.release_id == ^newest.id))
+
+    render_click(view, "next_page")
+
+    assert has_element?(view, "#saved-#{just_beyond_first_page.id}")
+    assert has_element?(view, "#saved-#{oldest.id}")
+    refute has_element?(view, ~s|button[phx-click="next_page"]|)
+  end
+
   test "removes a saved release immediately through to the empty state", %{
     conn: conn,
     user: user

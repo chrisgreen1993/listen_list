@@ -11,14 +11,15 @@ defmodule ListenListWeb.ReleaseLive.Saved do
   def mount(_params, _session, socket) do
     scope = socket.assigns.current_scope
 
-    candidates = SavedReleases.list_saved_releases(scope, limit: @per_page + 1)
-    {releases, has_more?} = split_page(candidates)
+    candidates = SavedReleases.list_saved_release_entries(scope, limit: @per_page + 1)
+    {entries, has_more?} = split_page(candidates)
+    releases = Enum.map(entries, & &1.release)
     listed_ids = MapSet.new(releases, & &1.id)
 
     {:ok,
      socket
      |> assign(
-       loaded_count: length(releases),
+       next_cursor: entries |> List.last() |> cursor_from_entry(),
        end_of_releases?: not has_more?,
        listed_ids: listed_ids,
        saved_ids: listed_ids,
@@ -31,24 +32,29 @@ defmodule ListenListWeb.ReleaseLive.Saved do
 
   @impl true
   def handle_event("next_page", _params, socket) do
-    if socket.assigns.end_of_releases? do
+    if socket.assigns.end_of_releases? or is_nil(socket.assigns.next_cursor) do
       {:noreply, socket}
     else
       scope = socket.assigns.current_scope
-      offset = socket.assigns.loaded_count
-      releases = SavedReleases.list_saved_releases(scope, limit: @per_page, offset: offset)
 
-      case releases do
+      entries =
+        SavedReleases.list_saved_release_entries(scope,
+          limit: @per_page,
+          before: socket.assigns.next_cursor
+        )
+
+      case entries do
         [] ->
           {:noreply, assign(socket, end_of_releases?: true)}
 
-        releases ->
+        entries ->
+          releases = Enum.map(entries, & &1.release)
           ids = Enum.map(releases, & &1.id)
 
           {:noreply,
            socket
            |> assign(
-             loaded_count: socket.assigns.loaded_count + length(releases),
+             next_cursor: entries |> List.last() |> cursor_from_entry(),
              end_of_releases?: length(releases) < @per_page,
              listed_ids: MapSet.union(socket.assigns.listed_ids, MapSet.new(ids)),
              saved_ids: MapSet.union(socket.assigns.saved_ids, MapSet.new(ids))
@@ -68,10 +74,7 @@ defmodule ListenListWeb.ReleaseLive.Saved do
         socket =
           socket
           |> stream_delete(:releases, release)
-          |> assign(
-            listed_ids: MapSet.delete(socket.assigns.listed_ids, release.id),
-            loaded_count: max(socket.assigns.loaded_count - 1, 0)
-          )
+          |> assign(listed_ids: MapSet.delete(socket.assigns.listed_ids, release.id))
 
         {:noreply, socket}
 
@@ -111,15 +114,15 @@ defmodule ListenListWeb.ReleaseLive.Saved do
     end
   end
 
+  defp cursor_from_entry(nil), do: nil
+  defp cursor_from_entry(%{cursor: cursor}), do: cursor
+
   defp insert_saved_release(socket, release) do
     if MapSet.member?(socket.assigns.listed_ids, release.id) do
       stream_insert(socket, :releases, release, update_only: true)
     else
       socket
-      |> assign(
-        listed_ids: MapSet.put(socket.assigns.listed_ids, release.id),
-        loaded_count: socket.assigns.loaded_count + 1
-      )
+      |> assign(listed_ids: MapSet.put(socket.assigns.listed_ids, release.id))
       |> stream_insert(:releases, release, at: 0)
     end
   end

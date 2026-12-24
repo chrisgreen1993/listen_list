@@ -86,28 +86,66 @@ defmodule ListenList.SavedReleases do
 
   @doc """
   Lists eligible saved releases for the scope's user, newest save first with a
-  stable id tiebreak. Supports `:limit` and `:offset`.
+  stable id tiebreak. Supports `:limit`, `:offset`, and a keyset `:before`
+  cursor returned by `list_saved_release_entries/2`.
   """
   def list_saved_releases(scope, opts \\ [])
 
   def list_saved_releases(%Scope{user: %{id: user_id}}, opts) when is_integer(user_id) do
-    limit = positive_integer(Keyword.get(opts, :limit, @default_per_page), @default_per_page)
-    offset = non_negative_integer(Keyword.get(opts, :offset, 0))
+    scope = %Scope{user: %{id: user_id}}
 
-    from(saved in SavedRelease,
-      join: release in Release,
-      on: release.id == saved.release_id,
-      where: saved.user_id == ^user_id,
-      where: release.import_status in ^Releases.public_import_statuses(),
-      order_by: [desc: saved.inserted_at, desc: saved.id],
-      limit: ^limit,
-      offset: ^offset,
-      select: release
-    )
-    |> Repo.all()
+    scope
+    |> list_saved_release_entries(opts)
+    |> Enum.map(& &1.release)
   end
 
   def list_saved_releases(_scope, _opts), do: []
+
+  @doc """
+  Lists saved releases with a keyset cursor for each entry. Use the final
+  entry's `:cursor` as `:before` to fetch the next older page without offsets,
+  so inserts or deletes ahead of the cursor cannot skip or duplicate entries.
+  """
+  def list_saved_release_entries(scope, opts \\ [])
+
+  def list_saved_release_entries(%Scope{user: %{id: user_id}}, opts)
+      when is_integer(user_id) do
+    limit = positive_integer(Keyword.get(opts, :limit, @default_per_page), @default_per_page)
+    offset = non_negative_integer(Keyword.get(opts, :offset, 0))
+
+    query =
+      from(saved in SavedRelease,
+        join: release in Release,
+        on: release.id == saved.release_id,
+        where: saved.user_id == ^user_id,
+        where: release.import_status in ^Releases.public_import_statuses(),
+        order_by: [desc: saved.inserted_at, desc: saved.id],
+        limit: ^limit,
+        offset: ^offset,
+        select: {release, saved.inserted_at, saved.id}
+      )
+
+    query =
+      case Keyword.get(opts, :before) do
+        {%DateTime{} = inserted_at, saved_id} when is_integer(saved_id) ->
+          where(
+            query,
+            [saved, _release],
+            fragment("(?, ?) < (?, ?)", saved.inserted_at, saved.id, ^inserted_at, ^saved_id)
+          )
+
+        _ ->
+          query
+      end
+
+    query
+    |> Repo.all()
+    |> Enum.map(fn {release, inserted_at, saved_id} ->
+      %{release: release, cursor: {inserted_at, saved_id}}
+    end)
+  end
+
+  def list_saved_release_entries(_scope, _opts), do: []
 
   @doc """
   Batch membership lookup for a loaded feed page or period window.
