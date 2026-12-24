@@ -206,6 +206,7 @@ defmodule ListenListWeb.ReleaseLive.SavedTest do
 
     {:ok, view, signed_in_html} = live(conn, ~p"/")
     assert signed_in_html =~ user.email
+    assert has_element?(view, ~s|a#nav-account[href="/account"]|, user.email)
     assert has_element?(view, ~s|a#nav-saved[href="/saved"]|)
     assert has_element?(view, ~s|#logout_form #top-signout|, "Sign out")
     refute has_element?(view, "#top-signin")

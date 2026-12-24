@@ -23,7 +23,10 @@ defmodule ListenListWeb.Router do
     live_session :require_authenticated_user,
       on_mount: [{ListenListWeb.UserAuth, :require_authenticated}] do
       live "/saved", ReleaseLive.Saved, :index
+      live "/account", UserLive.Account, :index
     end
+
+    delete "/users/account", UserSessionController, :delete_account
   end
 
   scope "/", ListenListWeb do

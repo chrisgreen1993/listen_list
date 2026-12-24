@@ -35,6 +35,28 @@ defmodule ListenList.Accounts do
   end
 
   @doc """
+  Returns a changeset for updating the user's display name and weekly email
+  preference.
+  """
+  def change_user_profile(%User{} = user, attrs \\ %{}) do
+    User.profile_changeset(user, attrs)
+  end
+
+  @doc """
+  Updates the user's display name and weekly email preference.
+  """
+  def update_user_profile(%User{} = user, attrs) do
+    user
+    |> User.profile_changeset(attrs)
+    |> Repo.update()
+  end
+
+  @doc """
+  Deletes a user account. Saved releases and tokens cascade with the account.
+  """
+  def delete_user_account(%User{} = user), do: Repo.delete(user)
+
+  @doc """
   Turns off weekly emails for the user identified by an email unsubscribe
   token without affecting their account or saved releases.
   """

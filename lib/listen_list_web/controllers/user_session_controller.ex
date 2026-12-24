@@ -79,6 +79,16 @@ defmodule ListenListWeb.UserSessionController do
     |> redirect(to: ~p"/")
   end
 
+  def delete_account(conn, _params) do
+    user = conn.assigns.current_scope.user
+
+    {:ok, _user} = Accounts.delete_user_account(user)
+
+    conn
+    |> put_flash(:info, "Account deleted successfully.")
+    |> UserAuth.log_out_user()
+  end
+
   def delete(conn, _params) do
     conn
     |> put_flash(:info, "Signed out successfully.")

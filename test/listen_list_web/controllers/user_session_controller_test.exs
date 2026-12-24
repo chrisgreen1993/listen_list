@@ -9,7 +9,9 @@ defmodule ListenListWeb.UserSessionControllerTest do
   alias ListenList.Accounts.UserToken
   alias ListenList.Repo
   alias ListenList.Releases
+  alias ListenList.SavedReleases
   alias ListenList.SavedReleases.SavedRelease
+  alias ListenList.Accounts.Scope
 
   describe "POST /users/log-in" do
     test "requests a link with the same response for new and existing addresses", %{conn: conn} do
@@ -389,6 +391,31 @@ defmodule ListenListWeb.UserSessionControllerTest do
       conn = post(conn, ~p"/users/log-in/confirm", %{})
       refute get_session(conn, :user_token)
       assert redirected_to(conn) == ~p"/"
+    end
+  end
+
+  describe "DELETE /users/account" do
+    test "deletes the account, saved releases, and signs out", %{conn: conn} do
+      user = user_fixture(%{name: "Delete Me", weekly_email_opt_in: true})
+      release = release_fixture()
+      {:ok, :saved} = SavedReleases.save_release(Scope.for_user(user), release.id)
+
+      conn = conn |> log_in_user(user) |> delete(~p"/users/account")
+
+      assert redirected_to(conn) == ~p"/"
+      refute get_session(conn, :user_token)
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Account deleted successfully."
+      refute Repo.get(Accounts.User, user.id)
+      refute Repo.get_by(SavedRelease, user_id: user.id)
+    end
+
+    test "requires authentication", %{conn: conn} do
+      conn = delete(conn, ~p"/users/account")
+
+      assert redirected_to(conn) == ~p"/"
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+               "You must log in to access this page."
     end
   end
 

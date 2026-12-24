@@ -12,7 +12,13 @@
         class="flex items-center justify-end gap-3 font-mono text-[10px] font-bold uppercase tracking-[0.06em]"
       >
         <%= if @current_scope && @current_scope.user do %>
-          <span class="text-xs tracking-[0.04em] text-muted">{@current_scope.user.email}</span>
+          <.link
+            id="nav-account"
+            navigate={~p"/account"}
+            class="text-xs tracking-[0.04em] text-muted transition-colors duration-150 hover:text-ink focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            {@current_scope.user.email}
+          </.link>
           <.form for={%{}} id="logout_form" action={~p"/users/log-out"} method="delete">
             <button
               id="top-signout"
