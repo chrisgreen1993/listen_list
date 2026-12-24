@@ -34,6 +34,8 @@ defmodule ListenListWeb.Endpoint do
     plug Phoenix.Ecto.CheckRepoStatus, otp_app: :listen_list
   end
 
+  plug RemoteIp, headers: ["fly-client-ip"]
+
   plug Phoenix.LiveDashboard.RequestLogger,
     param_key: "request_logger",
     cookie_key: "request_logger"

@@ -77,6 +77,20 @@ defmodule ListenListWeb.UserSessionControllerTest do
     end
   end
 
+  describe "client IP resolution for rate limiting" do
+    test "uses Fly-Client-IP when the immediate peer is a trusted proxy", %{conn: conn} do
+      conn =
+        conn
+        |> put_req_header("fly-client-ip", "203.0.113.44")
+        |> post(~p"/users/log-in", %{"user" => %{"email" => "proxied@example.com"}})
+
+      assert redirected_to(conn) == ~p"/"
+
+      token = Repo.get_by!(UserToken, sent_to: "proxied@example.com")
+      assert token.requested_ip == "203.0.113.44"
+    end
+  end
+
   describe "email-only account modal and new-account weekly prompt" do
     test "existing account confirmation does not change their weekly preference", %{conn: conn} do
       user = user_fixture(%{name: "Keep Me", weekly_email_opt_in: true})
