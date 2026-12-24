@@ -36,6 +36,22 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     end
   end
 
+  defp create_filter_releases(subreddit, count, score_base) do
+    start_date = week_end(0) |> Timex.shift(weeks: -1) |> Date.add(1)
+
+    for i <- 1..count do
+      release_fixture(%{
+        reddit_id: "filter-#{subreddit}-#{i}",
+        artist: "#{subreddit} Artist #{i}",
+        album: "#{subreddit} Album #{i}",
+        subreddit: subreddit,
+        score: score_base - i,
+        thumbnail_url: "https://example.com/artwork.jpg",
+        post_created_at: DateTime.new!(start_date, ~T[12:00:00], "Etc/UTC")
+      })
+    end
+  end
+
   test "renders the index page when the current period has no releases", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/")
 
@@ -196,6 +212,93 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, "#account-modal-title")
   end
 
+  test "lists the subreddit filters, all selected by default", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    for subreddit <- ["indieheads", "hiphopheads", "popheads"] do
+      assert has_element?(
+               view,
+               ~s|button[phx-click="toggle_subreddit"][phx-value-subreddit="#{subreddit}"][aria-pressed="true"]|
+             )
+    end
+  end
+
+  test "deselecting a subreddit filters the feed and mirrors the selection in the URL", %{
+    conn: conn
+  } do
+    create_filter_releases("indieheads", 5, 500)
+    create_filter_releases("hiphopheads", 5, 1_000)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    html = render(view)
+    assert html =~ "hiphopheads Artist 1"
+    refute html =~ "indieheads Artist 1"
+
+    view
+    |> element(~s|button[phx-value-subreddit="hiphopheads"]|)
+    |> render_click()
+
+    html = render(view)
+    assert html =~ "indieheads Artist 1"
+    refute html =~ "hiphopheads Artist 1"
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="hiphopheads"][aria-pressed="false"]|
+           )
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="true"]|
+           )
+
+    assert_patch(view, ~p"/?#{[period: "week", subreddits: "indieheads,popheads"]}")
+
+    assert has_element?(
+             view,
+             ~s|a[href="/?period=month&subreddits=indieheads%2Cpopheads"]|
+           )
+  end
+
+  test "restores the subreddit filter from the URL", %{conn: conn} do
+    create_filter_releases("indieheads", 5, 500)
+    create_filter_releases("hiphopheads", 5, 1_000)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/?#{[period: "week", subreddits: "hiphopheads"]}")
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="hiphopheads"][aria-pressed="true"]|
+           )
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="false"]|
+           )
+
+    html = render(view)
+    assert html =~ "hiphopheads Artist 1"
+    refute html =~ "indieheads Artist 1"
+  end
+
+  test "shows a prompt and no releases when all subreddits are deselected", %{conn: conn} do
+    create_filter_releases("indieheads", 5, 500)
+
+    {:ok, view, _html} = live(conn, ~p"/?#{[period: "week", subreddits: "none"]}")
+
+    for subreddit <- ["indieheads", "hiphopheads", "popheads"] do
+      assert has_element?(
+               view,
+               ~s|button[phx-value-subreddit="#{subreddit}"][aria-pressed="false"]|
+             )
+    end
+
+    assert render(view) =~ "Select a subreddit to see releases"
+    refute render(view) =~ "indieheads Artist 1"
+  end
+
   describe "release modal" do
     defp open_modal(conn, attrs) do
       [release | _] = create_week(0, 5, attrs)
@@ -216,6 +319,14 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
       assert html =~ ~s(id="release-modal-title")
       assert html =~ ~s(id="release-modal-description")
       assert html =~ "pr-12"
+    end
+
+    test "shows the subreddit on the card and in the modal", %{conn: conn} do
+      {_release, html} = open_modal(conn, %{embed: nil, subreddit: "hiphopheads"})
+
+      assert html =~ ~s(id="release-modal-subreddit")
+      assert html =~ "https://reddit.com/r/hiphopheads"
+      assert html =~ "r/hiphopheads"
     end
 
     test "renders the bandcamp player", %{conn: conn} do

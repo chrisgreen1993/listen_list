@@ -13,6 +13,7 @@ defmodule ListenList.ReleasesFixtures do
       |> Enum.into(%{
         artist: "some artist",
         album: "some album",
+        subreddit: "indieheads",
         url: "some url",
         reddit_id: "reddit-#{System.unique_integer([:positive])}",
         score: 1,

@@ -2,7 +2,7 @@
 
 [listenlist.app](https://listenlist.app)
 
-An app for discovering new music from [reddit.com/r/indieheads](https://reddit.com/r/indieheads)
+An app for discovering new music from [Reddit](https://reddit.com)
 
 Built with Elixir, Phoenix and PostgreSQL
 

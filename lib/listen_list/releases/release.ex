@@ -5,6 +5,7 @@ defmodule ListenList.Releases.Release do
   schema "releases" do
     field :artist, :string
     field :album, :string
+    field :subreddit, :string
     field :url, :string
     field :reddit_id, :string
     field :score, :integer
@@ -25,6 +26,7 @@ defmodule ListenList.Releases.Release do
     |> cast(attrs, [
       :artist,
       :album,
+      :subreddit,
       :url,
       :reddit_id,
       :score,

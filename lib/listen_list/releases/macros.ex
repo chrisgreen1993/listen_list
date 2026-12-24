@@ -1,6 +1,22 @@
 defmodule ListenList.Releases.Macros do
   alias ListenList.Releases.Release
 
+  # Normalized key for grouping Reddit posts that are the same release, so cross-posts
+  # from multiple subreddits can be deduplicated when reading. Releases without an artist
+  # or album fall back to their own id so they never collapse into each other.
+  defmacro release_dedupe_key(r) do
+    quote do
+      fragment(
+        "CASE WHEN ? IS NOT NULL AND ? IS NOT NULL THEN lower(regexp_replace(btrim(?), '\\s+', ' ', 'g')) || chr(31) || lower(regexp_replace(btrim(?), '\\s+', ' ', 'g')) ELSE 'id:' || CAST(? AS TEXT) END",
+        unquote(r).artist,
+        unquote(r).album,
+        unquote(r).artist,
+        unquote(r).album,
+        unquote(r).id
+      )
+    end
+  end
+
   # Macro to generate the ON CONFLICT clause for the release import
   # The update: parameter doesn't let us to build fragments dynamically,
   # so instead we use a macro do do it.

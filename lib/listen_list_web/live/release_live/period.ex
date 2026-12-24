@@ -3,6 +3,7 @@ defmodule ListenListWeb.ReleaseLive.Period do
   alias ListenList.Releases
   alias ListenList.SavedReleases
   alias ListenList.Utils.Time
+  alias ListenListWeb.Components.SubredditFilter
   alias ListenListWeb.ReleaseLive.SaveEvents
 
   # Releases fetched per page, and how many pages the stream keeps in the DOM.
@@ -23,6 +24,8 @@ defmodule ListenListWeb.ReleaseLive.Period do
        # The window the DOM currently holds, mirrored in the URL (`page`) so a
        # back navigation rebuilds the same window instead of starting over.
        window_cursor: nil,
+       selected_subreddits: SubredditFilter.all(),
+       subreddit_param: nil,
        start_of_releases?: true,
        end_of_releases?: false,
        release: nil,
@@ -39,6 +42,7 @@ defmodule ListenListWeb.ReleaseLive.Period do
   @impl true
   def handle_params(%{"start" => start, "end" => end_, "period" => period} = params, _url, socket) do
     cursor = parse_page(params["page"])
+    selected_subreddits = SubredditFilter.parse(params["subreddits"])
 
     bounds = %{
       period: String.to_atom(period),
@@ -48,23 +52,32 @@ defmodule ListenListWeb.ReleaseLive.Period do
 
     # The cursor only mirrors the window we already hold: this is the patch our
     # own pagination pushed, so there is nothing to load. Anything else — a
-    # window that was never built, or one for different bounds — is rebuilt, or
-    # the new heading would be rendered on top of the previous period's cards.
-    if same_window?(socket, bounds, cursor) do
+    # window that was never built, or one for different bounds or filters — is
+    # rebuilt, or the new heading would be rendered on top of the previous
+    # period's cards.
+    if same_window?(socket, bounds, cursor, selected_subreddits) do
       {:noreply, socket}
     else
-      {:noreply, socket |> assign(bounds) |> build_window(cursor)}
+      {:noreply,
+       socket
+       |> assign(bounds)
+       |> assign(
+         selected_subreddits: selected_subreddits,
+         subreddit_param: SubredditFilter.to_param(selected_subreddits)
+       )
+       |> build_window(cursor)}
     end
   end
 
-  defp same_window?(socket, bounds, cursor) do
+  defp same_window?(socket, bounds, cursor, selected_subreddits) do
     assigns = socket.assigns
 
     assigns.window_cursor != nil and
       assigns.window_cursor == cursor and
       assigns.period == bounds.period and
       assigns.start_date == bounds.start_date and
-      assigns.end_date == bounds.end_date
+      assigns.end_date == bounds.end_date and
+      assigns.selected_subreddits == selected_subreddits
   end
 
   # Older releases, appended below the window.
@@ -93,6 +106,21 @@ defmodule ListenListWeb.ReleaseLive.Period do
 
   def handle_event("hide_account_modal", _params, socket) do
     {:noreply, assign(socket, :account_modal, nil)}
+  end
+
+  def handle_event("toggle_subreddit", %{"subreddit" => subreddit}, socket) do
+    selected = SubredditFilter.toggle(socket.assigns.selected_subreddits, subreddit)
+
+    path =
+      period_path(
+        socket.assigns.period,
+        socket.assigns.start_date,
+        socket.assigns.end_date,
+        selected,
+        nil
+      )
+
+    {:noreply, push_patch(socket, to: path)}
   end
 
   def handle_event("show_release_modal", %{"id" => id}, socket) do
@@ -187,7 +215,8 @@ defmodule ListenListWeb.ReleaseLive.Period do
       start_date,
       end_date,
       @per_page,
-      (page - 1) * @per_page
+      offset: (page - 1) * @per_page,
+      subreddits: SubredditFilter.query_subreddits(socket.assigns.selected_subreddits)
     )
   end
 
@@ -211,14 +240,30 @@ defmodule ListenListWeb.ReleaseLive.Period do
     first_page = socket.assigns.first_page
     socket = assign(socket, window_cursor: first_page)
 
-    %{period: period, start_date: start_date, end_date: end_date} = socket.assigns
+    %{
+      period: period,
+      start_date: start_date,
+      end_date: end_date,
+      selected_subreddits: selected_subreddits
+    } = socket.assigns
 
     push_patch(socket,
-      to:
-        ~p"/releases?period=#{period}&start=#{Time.iso_date(start_date)}&end=#{Time.iso_date(end_date)}&page=#{first_page}",
+      to: period_path(period, start_date, end_date, selected_subreddits, first_page),
       replace: true
     )
   end
+
+  defp period_path(period, start_date, end_date, selected_subreddits, page) do
+    params =
+      [period: period, start: Time.iso_date(start_date), end: Time.iso_date(end_date)]
+      |> maybe_add_param(:page, page)
+      |> maybe_add_param(:subreddits, SubredditFilter.to_param(selected_subreddits))
+
+    ~p"/releases?#{params}"
+  end
+
+  defp maybe_add_param(params, _key, nil), do: params
+  defp maybe_add_param(params, key, value), do: params ++ [{key, value}]
 
   defp parse_page(nil), do: nil
 
