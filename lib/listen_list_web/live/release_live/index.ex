@@ -224,11 +224,14 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
     case {direction, fetch.periods} do
       {:replace, []} ->
+        # An empty feed has nothing above or below it. Marking both ends reached
+        # also removes the sentinels, so the infinite-scroll hook cannot keep
+        # requesting pages against a no-op window.
         socket
         |> assign(
           window: [],
           window_cursor: nil,
-          start_of_releases?: false,
+          start_of_releases?: true,
           end_of_releases?: true
         )
         |> stream(:releases, [], reset: true)

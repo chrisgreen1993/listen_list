@@ -53,9 +53,12 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
   end
 
   test "renders the index page when the current period has no releases", %{conn: conn} do
-    {:ok, _view, html} = live(conn, ~p"/")
+    {:ok, view, html} = live(conn, ~p"/")
 
     assert html =~ "Send me new music"
+    refute has_element?(view, "#feed[data-next]")
+    refute has_element?(view, "#feed[data-prev]")
+    refute has_element?(view, ~s|[data-role="top-sentinel"]|)
   end
 
   test "shows the newest periods and no previous cursor", %{conn: conn} do
@@ -327,6 +330,9 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
 
     assert render(view) =~ "Select a subreddit to see releases"
     refute render(view) =~ "indieheads Artist 1"
+    refute has_element?(view, "#feed[data-next]")
+    refute has_element?(view, "#feed[data-prev]")
+    refute has_element?(view, ~s|[data-role="top-sentinel"]|)
   end
 
   test "falls back to all subreddits for malformed subreddit params", %{conn: conn} do
