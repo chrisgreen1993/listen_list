@@ -70,7 +70,10 @@ defmodule ListenList.Reddit.Post do
 
   defp matches_identifier?(_, _), do: false
 
-  defp valid_title?(title), do: String.starts_with?(title, @new_release_identifier)
+  defp valid_title?(title) when is_binary(title),
+    do: String.starts_with?(title, @new_release_identifier)
+
+  defp valid_title?(_), do: false
 
   defp valid_flair?(flair) when is_binary(flair) do
     flair |> String.trim() |> String.upcase() == String.upcase(@new_release_identifier)

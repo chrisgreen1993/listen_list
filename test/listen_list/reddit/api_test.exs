@@ -158,6 +158,130 @@ defmodule ListenList.Reddit.APITest do
              API.fetch_new_releases("token", getter: getter, subreddits: subreddits)
   end
 
+  test "skips a subreddit with an invalid search response and keeps going" do
+    subreddits = [
+      %{name: "hiphopheads", match: :title},
+      %{name: "popheads", match: :flair}
+    ]
+
+    getter = fn url, _headers ->
+      if String.contains?(url, "/r/hiphopheads/search") do
+        {:ok, %{status_code: 200, body: "not json"}}
+      else
+        post =
+          reddit_post(%{
+            "id" => "pop-1",
+            "title" => "Pop Artist - Pop Album",
+            "link_flair_text" => "[FRESH ALBUM]"
+          })
+
+        {:ok, %{status_code: 200, body: response_body([post])}}
+      end
+    end
+
+    assert [%{artist: "Pop Artist", album: "Pop Album"}] =
+             API.fetch_new_releases("token", getter: getter, subreddits: subreddits)
+  end
+
+  test "ignores malformed children in a search response" do
+    subreddits = [%{name: "hiphopheads", match: :title}]
+
+    getter = fn _url, _headers ->
+      body =
+        Jason.encode!(%{
+          "data" => %{
+            "children" => [
+              %{"data" => reddit_post(%{"id" => "good-1"})},
+              %{"data" => "not a map"},
+              "not a child",
+              %{"data" => %{"id" => 123, "title" => "[FRESH ALBUM] Artist - Album"}},
+              %{"data" => %{"id" => "bad-title", "title" => 123}}
+            ],
+            "after" => nil
+          }
+        })
+
+      {:ok, %{status_code: 200, body: body}}
+    end
+
+    assert [%{artist: "Artist", album: "Album"}] =
+             API.fetch_new_releases("token", getter: getter, subreddits: subreddits)
+  end
+
+  test "ignores malformed post details and keeps valid artwork" do
+    subreddits = [%{name: "popheads", match: :flair}]
+
+    getter = fn url, _headers ->
+      cond do
+        String.contains?(url, "/r/popheads/search") ->
+          post =
+            reddit_post(%{
+              "id" => "pop-1",
+              "title" => "Pop Artist - Pop Album",
+              "link_flair_text" => "[FRESH ALBUM]",
+              "thumbnail" => "",
+              "preview" => nil
+            })
+
+          {:ok, %{status_code: 200, body: response_body([post])}}
+
+        String.contains?(url, "/api/info") ->
+          body =
+            Jason.encode!(%{
+              "data" => %{
+                "children" => [
+                  %{
+                    "data" => %{
+                      "id" => "pop-1",
+                      "thumbnail" => "default",
+                      "preview" => %{
+                        "images" => [
+                          %{"source" => %{"url" => "https://external-preview.redd.it/art.jpg"}}
+                        ]
+                      }
+                    }
+                  },
+                  %{"data" => "not a map"},
+                  "not a child",
+                  %{"data" => %{"thumbnail" => "default"}}
+                ]
+              }
+            })
+
+          {:ok, %{status_code: 200, body: body}}
+      end
+    end
+
+    assert [release] = API.fetch_new_releases("token", getter: getter, subreddits: subreddits)
+    assert release.thumbnail_url == "https://external-preview.redd.it/art.jpg"
+  end
+
+  test "returns releases without artwork when post details are invalid" do
+    subreddits = [%{name: "popheads", match: :flair}]
+
+    getter = fn url, _headers ->
+      cond do
+        String.contains?(url, "/r/popheads/search") ->
+          post =
+            reddit_post(%{
+              "id" => "pop-1",
+              "title" => "Pop Artist - Pop Album",
+              "link_flair_text" => "[FRESH ALBUM]",
+              "thumbnail" => "",
+              "preview" => nil
+            })
+
+          {:ok, %{status_code: 200, body: response_body([post])}}
+
+        String.contains?(url, "/api/info") ->
+          {:ok, %{status_code: 200, body: "not json"}}
+      end
+    end
+
+    assert [release] = API.fetch_new_releases("token", getter: getter, subreddits: subreddits)
+    assert release.thumbnail_url == nil
+  end
+
   test "fetches post details to fill in missing artwork" do
     subreddits = [%{name: "popheads", match: :flair}]
     parent = self()

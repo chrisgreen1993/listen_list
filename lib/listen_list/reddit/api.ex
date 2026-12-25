@@ -89,28 +89,36 @@ defmodule ListenList.Reddit.API do
 
     case get_with_retry(getter, search_url, headers) do
       {:ok, %{status_code: 200, body: body}} ->
-        {:ok, %{"data" => %{"children" => posts, "after" => next_after}}} = Jason.decode(body)
+        case decode_search_page(body) do
+          {:ok, posts, next_after} ->
+            posts =
+              posts
+              |> Enum.filter(&valid_search_child?(&1, subreddit.match))
+              |> attach_missing_thumbnails(access_token, getter)
 
-        posts =
-          posts
-          |> Enum.filter(&Post.valid?(&1["data"], subreddit.match))
-          |> attach_missing_thumbnails(access_token, getter)
+            releases = Enum.map(posts, &Post.build_release(&1["data"], :api))
 
-        releases = Enum.map(posts, &Post.build_release(&1["data"], :api))
+            acc = acc ++ releases
 
-        acc = acc ++ releases
+            if next_after do
+              # add the after param so we can fetch the next page of results
+              fetch_subreddit_releases(
+                access_token,
+                subreddit,
+                getter,
+                Keyword.put(api_options, :after, next_after),
+                acc
+              )
+            else
+              acc
+            end
 
-        if next_after do
-          # add the after param so we can fetch the next page of results
-          fetch_subreddit_releases(
-            access_token,
-            subreddit,
-            getter,
-            Keyword.put(api_options, :after, next_after),
+          :error ->
+            Logger.error(
+              "HTTP request for r/#{subreddit.name} search returned an invalid response"
+            )
+
             acc
-          )
-        else
-          acc
         end
 
       {:ok, %{status_code: status_code}} ->
@@ -132,6 +140,23 @@ defmodule ListenList.Reddit.API do
   defp search_query(%{match: :flair}) do
     ~s(self:no flair:"#{Post.new_release_identifier()}")
   end
+
+  defp decode_search_page(body) do
+    case Jason.decode(body) do
+      {:ok, %{"data" => %{"children" => posts, "after" => next_after}}}
+      when is_list(posts) and (is_binary(next_after) or is_nil(next_after)) ->
+        {:ok, posts, next_after}
+
+      _ ->
+        :error
+    end
+  end
+
+  defp valid_search_child?(%{"data" => data}, match) when is_map(data) do
+    is_binary(data["id"]) and Post.valid?(data, match)
+  end
+
+  defp valid_search_child?(_, _), do: false
 
   # Search results for some subreddits don't include thumbnails or previews, so
   # fetch the post details in batches for the posts that are missing artwork.
@@ -184,11 +209,14 @@ defmodule ListenList.Reddit.API do
     case get_with_retry(getter, url, headers) do
       {:ok, %{status_code: 200, body: body}} ->
         case Jason.decode(body) do
-          {:ok, %{"data" => %{"children" => children}}} ->
-            Map.new(children, fn %{"data" => %{"id" => id} = data} -> {id, data} end)
+          {:ok, %{"data" => %{"children" => children}}} when is_list(children) ->
+            Enum.reduce(children, %{}, fn
+              %{"data" => %{"id" => id} = data}, acc when is_binary(id) -> Map.put(acc, id, data)
+              _, acc -> acc
+            end)
 
           _ ->
-            Logger.error("HTTP request for post details returned invalid JSON")
+            Logger.error("HTTP request for post details returned an invalid response")
             %{}
         end
 

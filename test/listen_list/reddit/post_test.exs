@@ -55,6 +55,11 @@ defmodule ListenList.Reddit.PostTest do
       refute Post.valid?(post)
     end
 
+    test "returns false if the title is not a string" do
+      post = %{"title" => 123, "removed_by_category" => nil}
+      refute Post.valid?(post)
+    end
+
     test "returns true for a flair-tagged post when matching on flair" do
       post = %{
         "title" => "Artist - Album",
