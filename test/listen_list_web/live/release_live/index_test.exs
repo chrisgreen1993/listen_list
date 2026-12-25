@@ -316,7 +316,7 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute html =~ "indieheads Artist 1"
   end
 
-  test "shows a prompt and no releases when all subreddits are deselected", %{conn: conn} do
+  test "falls back to all subreddits when none are requested", %{conn: conn} do
     create_filter_releases("indieheads", 5, 500)
 
     {:ok, view, _html} = live(conn, ~p"/?#{[period: "week", subreddits: "none"]}")
@@ -324,15 +324,44 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     for subreddit <- ["indieheads", "hiphopheads", "popheads"] do
       assert has_element?(
                view,
-               ~s|button[phx-value-subreddit="#{subreddit}"][aria-pressed="false"]|
+               ~s|button[phx-value-subreddit="#{subreddit}"][aria-pressed="true"]|
              )
     end
 
-    assert render(view) =~ "Select a subreddit to see releases"
-    refute render(view) =~ "indieheads Artist 1"
-    refute has_element?(view, "#feed[data-next]")
-    refute has_element?(view, "#feed[data-prev]")
-    refute has_element?(view, ~s|[data-role="top-sentinel"]|)
+    assert render(view) =~ "indieheads Artist 1"
+  end
+
+  test "does not allow deselecting the last selected subreddit", %{conn: conn} do
+    create_filter_releases("indieheads", 5, 500)
+    create_filter_releases("hiphopheads", 5, 1_000)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view
+    |> element(~s|button[phx-value-subreddit="hiphopheads"]|)
+    |> render_click()
+
+    view
+    |> element(~s|button[phx-value-subreddit="popheads"]|)
+    |> render_click()
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="true"][disabled]|
+           )
+
+    # Even if an event arrives directly, the last selection is preserved.
+    render_click(view, "toggle_subreddit", %{"subreddit" => "indieheads"})
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="true"]|
+           )
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="hiphopheads"][aria-pressed="false"]|
+           )
   end
 
   test "falls back to all subreddits for malformed subreddit params", %{conn: conn} do
