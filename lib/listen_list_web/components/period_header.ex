@@ -6,6 +6,7 @@ defmodule ListenListWeb.Components.PeriodHeader do
   attr :period_start_date, :string
   attr :period_end_date, :string
   attr :view_all_link?, :boolean, default: false
+  attr :subreddit_param, :string, default: nil
 
   def period_header(assigns) do
     ~H"""
@@ -18,7 +19,7 @@ defmodule ListenListWeb.Components.PeriodHeader do
       </h2>
       <%= if @view_all_link? do %>
         <% period_path =
-          ~p"/releases?period=#{@period}&start=#{@period_start_date}&end=#{@period_end_date}" %>
+          ~p"/releases?#{[period: @period, start: @period_start_date, end: @period_end_date] ++ if(@subreddit_param, do: [subreddits: @subreddit_param], else: [])}" %>
         <.link
           class="flex-none whitespace-nowrap border-2 border-ink bg-sun px-3 py-[5px] text-xs font-extrabold uppercase tracking-[0.06em] shadow-sticker transition-[transform,box-shadow] duration-150 hover:-translate-x-px hover:-translate-y-px hover:shadow-sticker-lg focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-accent"
           navigate={period_path}

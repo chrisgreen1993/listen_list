@@ -41,9 +41,15 @@ defmodule ListenListWeb.Components.ReleaseCard do
           <h2 class="mb-2.5 mt-1 text-xl font-extrabold leading-[1.08] tracking-[-0.02em] transition-colors duration-150 group-hover:text-accent">
             {@release.album}
           </h2>
-          <p class="m-0 flex">
+          <p class="m-0 flex flex-wrap gap-1.5">
             <span class="border-[1.5px] border-ink bg-cream px-[7px] py-[3px] font-mono text-[9.5px] font-bold uppercase tracking-[0.04em]">
               {Calendar.strftime(@release.post_created_at, "%a, %d %b %Y")}
+            </span>
+            <span
+              :if={@release.subreddit}
+              class="border-[1.5px] border-ink bg-sun px-[7px] py-[3px] font-mono text-[9.5px] font-bold uppercase tracking-[0.04em]"
+            >
+              r/{@release.subreddit}
             </span>
           </p>
         </div>

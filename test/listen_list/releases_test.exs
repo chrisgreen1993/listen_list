@@ -112,6 +112,37 @@ defmodule ListenList.ReleasesTest do
 
       assert Releases.get_release!(release.id).embed == embed
     end
+
+    test "keeps an existing thumbnail when a reimport has no artwork" do
+      release =
+        release_fixture(%{
+          reddit_id: "thumbnail-preserve",
+          thumbnail_url: "https://example.com/art.jpg"
+        })
+
+      incoming =
+        release
+        |> Release.to_storable_map()
+        |> Map.put(:thumbnail_url, nil)
+
+      Releases.create_or_update_releases([incoming])
+
+      assert Releases.get_release!(release.id).thumbnail_url == "https://example.com/art.jpg"
+    end
+
+    test "updates an existing thumbnail when a reimport has artwork" do
+      release = release_fixture(%{reddit_id: "thumbnail-update", thumbnail_url: nil})
+
+      incoming =
+        release
+        |> Release.to_storable_map()
+        |> Map.put(:thumbnail_url, "https://example.com/new-art.jpg")
+
+      Releases.create_or_update_releases([incoming])
+
+      assert Releases.get_release!(release.id).thumbnail_url ==
+               "https://example.com/new-art.jpg"
+    end
   end
 
   describe "period windows" do
@@ -126,6 +157,8 @@ defmodule ListenList.ReleasesTest do
       for i <- 1..count do
         release_fixture(%{
           reddit_id: "window-test-#{weeks_ago}-#{i}",
+          artist: "Artist #{weeks_ago}-#{i}",
+          album: "Album #{weeks_ago}-#{i}",
           score: 100 - i,
           post_created_at: DateTime.new!(start_date, ~T[12:00:00], "Etc/UTC")
         })
@@ -182,6 +215,7 @@ defmodule ListenList.ReleasesTest do
 
       strict =
         Releases.fetch_period_window(~D[2020-01-09], :week, [],
+          min_per_period: 4,
           max_periods: 2,
           scan_windows: 0
         )
@@ -192,6 +226,7 @@ defmodule ListenList.ReleasesTest do
 
       scanning =
         Releases.fetch_period_window(~D[2020-01-09], :week, [],
+          min_per_period: 4,
           max_periods: 2,
           scan_windows: 1
         )
@@ -243,6 +278,8 @@ defmodule ListenList.ReleasesTest do
           for release_number <- 1..4 do
             release_fixture(%{
               reddit_id: "#{period}-#{index}-#{release_number}",
+              artist: "Artist #{period}-#{index}-#{release_number}",
+              album: "Album #{period}-#{index}-#{release_number}",
               post_created_at: DateTime.new!(date, ~T[12:00:00], "Etc/UTC")
             })
           end
@@ -293,6 +330,239 @@ defmodule ListenList.ReleasesTest do
 
       assert [%{releases: releases}] = periods
       assert Enum.map(releases, & &1.artist) == ["tie-first", "tie-second"]
+    end
+
+    test "list_releases_for_period/4 keeps one release per artist and album" do
+      date_time = DateTime.new!(~D[2020-01-06], ~T[12:00:00], "Etc/UTC")
+      start_date = DateTime.new!(~D[2020-01-02], ~T[00:00:00], "Etc/UTC")
+      end_date = DateTime.new!(~D[2020-01-09], ~T[00:00:00], "Etc/UTC")
+
+      release_fixture(%{
+        reddit_id: "dup-low",
+        artist: "The Band",
+        album: "Great Album",
+        score: 10,
+        post_created_at: date_time
+      })
+
+      release_fixture(%{
+        reddit_id: "dup-high",
+        artist: "  the  band ",
+        album: "GREAT ALBUM",
+        score: 50,
+        post_created_at: date_time
+      })
+
+      release_fixture(%{
+        reddit_id: "other",
+        artist: "Other Artist",
+        album: "Other Album",
+        score: 20,
+        post_created_at: date_time
+      })
+
+      releases = Releases.list_releases_for_period(start_date, end_date, 10)
+
+      assert length(releases) == 2
+      assert Enum.map(releases, & &1.score) == [50, 20]
+      assert hd(releases).artist == "  the  band "
+    end
+
+    test "list_releases_for_period/4 deduplicates before applying the limit" do
+      date_time = DateTime.new!(~D[2020-01-06], ~T[12:00:00], "Etc/UTC")
+      start_date = DateTime.new!(~D[2020-01-02], ~T[00:00:00], "Etc/UTC")
+      end_date = DateTime.new!(~D[2020-01-09], ~T[00:00:00], "Etc/UTC")
+
+      for {id, artist, score} <- [
+            {"dup-1", "Duplicate", 100},
+            {"dup-2", "Duplicate", 90},
+            {"unique-1", "Unique One", 50},
+            {"unique-2", "Unique Two", 40}
+          ] do
+        release_fixture(%{
+          reddit_id: id,
+          artist: artist,
+          album: "Album",
+          score: score,
+          post_created_at: date_time
+        })
+      end
+
+      releases = Releases.list_releases_for_period(start_date, end_date, 2)
+      assert Enum.map(releases, & &1.score) == [100, 50]
+    end
+
+    test "period windows deduplicate releases and still fill the period" do
+      date_time = DateTime.new!(~D[2020-01-06], ~T[12:00:00], "Etc/UTC")
+
+      for {id, artist, score} <- [
+            {"dup-1", "Duplicate", 100},
+            {"dup-2", "Duplicate", 90},
+            {"unique-1", "Unique One", 50},
+            {"unique-2", "Unique Two", 40},
+            {"unique-3", "Unique Three", 30}
+          ] do
+        release_fixture(%{
+          reddit_id: id,
+          artist: artist,
+          album: "Album",
+          score: score,
+          post_created_at: date_time
+        })
+      end
+
+      periods =
+        Releases.list_top_releases_grouped_by_period(
+          DateTime.new!(week_end(0), ~T[00:00:00], "Etc/UTC"),
+          :week,
+          max_per_period: 3,
+          max_periods: 1,
+          min_per_period: 3
+        )
+
+      assert [%{releases: releases}] = periods
+      assert Enum.map(releases, & &1.score) == [100, 50, 40]
+    end
+
+    test "releases without an artist or album are not treated as duplicates" do
+      date_time = DateTime.new!(~D[2020-01-06], ~T[12:00:00], "Etc/UTC")
+      start_date = DateTime.new!(~D[2020-01-02], ~T[00:00:00], "Etc/UTC")
+      end_date = DateTime.new!(~D[2020-01-09], ~T[00:00:00], "Etc/UTC")
+
+      for {id, score} <- [{"missing-1", 20}, {"missing-2", 10}] do
+        release_fixture(%{
+          reddit_id: id,
+          artist: nil,
+          album: nil,
+          score: score,
+          post_created_at: date_time
+        })
+      end
+
+      assert length(Releases.list_releases_for_period(start_date, end_date, 10)) == 2
+    end
+
+    test "weekly email still requires four qualifying releases" do
+      create_week(0, 3)
+
+      assert Releases.list_top_releases_for_weekly_email() == nil
+    end
+  end
+
+  describe "subreddit filtering" do
+    import ListenList.ReleasesFixtures
+
+    defp create_release(attrs) do
+      release_fixture(
+        Map.merge(
+          %{
+            album: "Album",
+            score: 10,
+            post_created_at: DateTime.new!(~D[2020-01-06], ~T[12:00:00], "Etc/UTC")
+          },
+          attrs
+        )
+      )
+    end
+
+    test "list_releases_for_period/4 filters before deduplicating by artist and album" do
+      create_release(%{
+        reddit_id: "shared-indie",
+        artist: "Shared Artist",
+        subreddit: "indieheads",
+        score: 100
+      })
+
+      create_release(%{
+        reddit_id: "shared-hiphop",
+        artist: "Shared Artist",
+        subreddit: "hiphopheads",
+        score: 50
+      })
+
+      create_release(%{
+        reddit_id: "indie-only",
+        artist: "Indie Only",
+        subreddit: "indieheads",
+        score: 30
+      })
+
+      create_release(%{
+        reddit_id: "hiphop-only",
+        artist: "HipHop Only",
+        subreddit: "hiphopheads",
+        score: 40
+      })
+
+      start_date = DateTime.new!(~D[2020-01-02], ~T[00:00:00], "Etc/UTC")
+      end_date = DateTime.new!(~D[2020-01-09], ~T[00:00:00], "Etc/UTC")
+
+      all = Releases.list_releases_for_period(start_date, end_date, 10)
+
+      assert Enum.map(all, &{&1.artist, &1.subreddit}) == [
+               {"Shared Artist", "indieheads"},
+               {"HipHop Only", "hiphopheads"},
+               {"Indie Only", "indieheads"}
+             ]
+
+      hiphop =
+        Releases.list_releases_for_period(start_date, end_date, 10, subreddits: ["hiphopheads"])
+
+      assert Enum.map(hiphop, &{&1.artist, &1.score, &1.subreddit}) == [
+               {"Shared Artist", 50, "hiphopheads"},
+               {"HipHop Only", 40, "hiphopheads"}
+             ]
+
+      indie =
+        Releases.list_releases_for_period(start_date, end_date, 10, subreddits: ["indieheads"])
+
+      assert Enum.map(indie, &{&1.artist, &1.score, &1.subreddit}) == [
+               {"Shared Artist", 100, "indieheads"},
+               {"Indie Only", 30, "indieheads"}
+             ]
+
+      assert Releases.list_releases_for_period(start_date, end_date, 10, subreddits: []) == []
+    end
+
+    test "period windows apply the subreddit filter before qualifying a period" do
+      week = week_end(0) |> Timex.shift(weeks: -1) |> Date.add(1)
+      date_time = DateTime.new!(week, ~T[12:00:00], "Etc/UTC")
+
+      for {subreddit, count} <- [{"indieheads", 4}, {"hiphopheads", 4}],
+          i <- 1..count do
+        create_release(%{
+          reddit_id: "#{subreddit}-#{i}",
+          artist: "#{subreddit} Artist #{i}",
+          album: "#{subreddit} Album #{i}",
+          subreddit: subreddit,
+          score: 100 - i,
+          post_created_at: date_time
+        })
+      end
+
+      periods =
+        Releases.list_top_releases_grouped_by_period(
+          DateTime.new!(week_end(0), ~T[00:00:00], "Etc/UTC"),
+          :week,
+          max_per_period: 4,
+          max_periods: 1,
+          min_per_period: 4,
+          subreddits: ["hiphopheads"]
+        )
+
+      assert [%{releases: releases}] = periods
+      assert length(releases) == 4
+      assert Enum.all?(releases, &(&1.subreddit == "hiphopheads"))
+
+      assert [] =
+               Releases.list_top_releases_grouped_by_period(
+                 DateTime.new!(week_end(0), ~T[00:00:00], "Etc/UTC"),
+                 :week,
+                 max_per_period: 4,
+                 max_periods: 1,
+                 min_per_period: 4,
+                 subreddits: ["popheads"]
+               )
     end
   end
 end

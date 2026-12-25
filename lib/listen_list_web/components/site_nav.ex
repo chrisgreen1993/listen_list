@@ -23,6 +23,10 @@ defmodule ListenListWeb.Components.SiteNav do
   attr :current_scope, :any, default: nil
   attr :account_modal, :any, default: nil
 
+  attr :subreddit_param, :string,
+    default: nil,
+    doc: "subreddits URL param to keep when switching period"
+
   @periods [{"Week", :week}, {"Month", :month}, {"Year", :year}]
 
   def site_nav(assigns) do
@@ -37,7 +41,7 @@ defmodule ListenListWeb.Components.SiteNav do
         <%= for {label, period} <- @periods do %>
           <%= if @patch? do %>
             <.link
-              patch={~p"/?period=#{period}"}
+              patch={period_path(period, @subreddit_param)}
               class={tab_class(@period == period)}
               aria-current={@period == period && @current_value}
             >
@@ -45,7 +49,7 @@ defmodule ListenListWeb.Components.SiteNav do
             </.link>
           <% else %>
             <.link
-              navigate={~p"/?period=#{period}"}
+              navigate={period_path(period, @subreddit_param)}
               class={tab_class(@period == period)}
               aria-current={@period == period && @current_value}
             >
@@ -97,6 +101,11 @@ defmodule ListenListWeb.Components.SiteNav do
     />
     """
   end
+
+  defp period_path(period, nil), do: ~p"/?period=#{period}"
+
+  defp period_path(period, subreddit_param),
+    do: ~p"/?#{[period: period, subreddits: subreddit_param]}"
 
   defp tab_class(active?) do
     [

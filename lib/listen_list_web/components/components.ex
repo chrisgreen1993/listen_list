@@ -8,7 +8,8 @@ defmodule ListenListWeb.Components do
         ReleaseModal,
         SiteNav,
         SaveButton,
-        AccountModal
+        AccountModal,
+        SubredditFilter
       }
     end
   end

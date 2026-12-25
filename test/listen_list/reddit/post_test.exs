@@ -7,6 +7,7 @@ defmodule ListenList.Reddit.PostTest do
       :reddit_id,
       :artist,
       :album,
+      :subreddit,
       :url,
       :score,
       :post_url,
@@ -26,6 +27,7 @@ defmodule ListenList.Reddit.PostTest do
       %{
         "id" => "123",
         "title" => "[FRESH ALBUM] Artist - Album ",
+        "subreddit" => "indieheads",
         "url" => "https://reddit.com",
         "score" => 100,
         "permalink" => "/r/indieheads/123",
@@ -51,6 +53,45 @@ defmodule ListenList.Reddit.PostTest do
     test "returns false if the post has been removed" do
       post = %{"title" => "[FRESH ALBUM] Artist - Album", "removed_by_category" => "deleted"}
       refute Post.valid?(post)
+    end
+
+    test "returns false if the title is not a string" do
+      post = %{"title" => 123, "removed_by_category" => nil}
+      refute Post.valid?(post)
+    end
+
+    test "returns true for a flair-tagged post when matching on flair" do
+      post = %{
+        "title" => "Artist - Album",
+        "link_flair_text" => "[FRESH ALBUM]",
+        "removed_by_category" => nil
+      }
+
+      assert Post.valid?(post, :flair)
+      refute Post.valid?(post, :title)
+    end
+
+    test "returns false for other or missing flair when matching on flair" do
+      post = %{
+        "title" => "Artist - Album",
+        "link_flair_text" => "[FRESH]",
+        "removed_by_category" => nil
+      }
+
+      refute Post.valid?(post, :flair)
+
+      post = %{"title" => "Artist - Album", "removed_by_category" => nil}
+      refute Post.valid?(post, :flair)
+    end
+
+    test "returns false for a removed flair-tagged post" do
+      post = %{
+        "title" => "Artist - Album",
+        "link_flair_text" => "[FRESH ALBUM]",
+        "removed_by_category" => "deleted"
+      }
+
+      refute Post.valid?(post, :flair)
     end
   end
 
@@ -104,6 +145,13 @@ defmodule ListenList.Reddit.PostTest do
       assert release[:post_raw] == post
     end
 
+    test "returns a release with the post subreddit" do
+      post = post_fixture(%{"subreddit" => "hiphopheads"})
+      release = Post.build_release(post, :api)
+      assert release_has_expected_keys?(release)
+      assert release[:subreddit] == "hiphopheads"
+    end
+
     test "returns a releases with the full post_url" do
       post = post_fixture()
       release = Post.build_release(post, :api)
@@ -150,6 +198,35 @@ defmodule ListenList.Reddit.PostTest do
 
       assert release[:thumbnail_url] ==
                "https://thumbnail.com/123456.jpeg?param1=value1&param2=value2"
+    end
+
+    test "falls back to the Reddit preview image when the thumbnail is missing" do
+      preview = %{
+        "images" => [
+          %{
+            "source" => %{
+              "url" => "https://external-preview.redd.it/art.jpg?a=1&amp;b=2"
+            }
+          }
+        ]
+      }
+
+      post = post_fixture(%{"thumbnail" => "", "preview" => preview})
+      release = Post.build_release(post, :api)
+
+      assert release[:thumbnail_url] ==
+               "https://external-preview.redd.it/art.jpg?a=1&b=2"
+    end
+
+    test "prefers a valid thumbnail over the preview image" do
+      preview = %{
+        "images" => [%{"source" => %{"url" => "https://external-preview.redd.it/art.jpg"}}]
+      }
+
+      post = post_fixture(%{"preview" => preview})
+      release = Post.build_release(post, :api)
+
+      assert release[:thumbnail_url] == "https://thumbnail.com/12345.jpeg"
     end
 
     test "returns a release with import_status as :auto if the title has a delimeter" do

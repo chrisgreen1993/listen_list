@@ -46,19 +46,50 @@ defmodule ListenList.Releases do
     Repo.all(query)
   end
 
-  def list_releases_for_period(start_date, end_date, limit, offset \\ 0) do
-    query =
-      from r in Release,
-        select: [:id, :thumbnail_url, :artist, :album, :score, :post_url, :url, :post_created_at],
+  def list_releases_for_period(start_date, end_date, limit, opts \\ [])
+
+  def list_releases_for_period(start_date, end_date, limit, offset) when is_integer(offset) do
+    list_releases_for_period(start_date, end_date, limit, offset: offset)
+  end
+
+  def list_releases_for_period(start_date, end_date, limit, opts) when is_list(opts) do
+    offset = Keyword.get(opts, :offset, 0)
+    subreddits = Keyword.get(opts, :subreddits)
+
+    # A release can be posted to more than one subreddit. Keep the highest scoring post
+    # per artist/album, then apply the feed ordering and pagination to the deduplicated rows.
+    deduped_query =
+      from(r in Release,
+        select: [
+          :id,
+          :thumbnail_url,
+          :artist,
+          :album,
+          :subreddit,
+          :score,
+          :post_url,
+          :url,
+          :post_created_at
+        ],
         where: r.import_status in ^@public_import_statuses,
         where: r.post_created_at >= ^start_date,
         where: r.post_created_at < ^end_date,
-        # Use id so we have consistent ordering for the same scores
-        order_by: [desc: r.score, asc: r.id],
-        limit: ^limit,
-        offset: ^offset
+        distinct: [asc: Macros.release_dedupe_key(r)],
+        order_by: [
+          asc: Macros.release_dedupe_key(r),
+          desc: r.score,
+          asc: r.post_created_at,
+          asc: r.id
+        ]
+      )
+      |> filter_by_subreddits(subreddits)
 
-    Repo.all(query)
+    from(r in subquery(deduped_query),
+      order_by: [desc: r.score, asc: r.id],
+      limit: ^limit,
+      offset: ^offset
+    )
+    |> Repo.all()
   end
 
   @doc """
@@ -71,6 +102,7 @@ defmodule ListenList.Releases do
     DateTime.utc_now()
     |> Time.end_of_release_period(:week)
     |> list_top_releases_grouped_by_period(:week,
+      min_per_period: 4,
       max_per_period: 4,
       max_periods: 1
     )
@@ -110,6 +142,8 @@ defmodule ListenList.Releases do
       not qualify, defaults to 0. The feed passes 2 so a few quiet weeks do not
       end the list while older releases exist; the weekly email keeps the
       strict default so it only ever looks at its own week.
+    * `:subreddits` — list of subreddit names to include, defaults to `nil`
+      (all subreddits); an empty list returns no releases
 
   ## Examples
 
@@ -132,6 +166,7 @@ defmodule ListenList.Releases do
     max_per_period = Keyword.fetch!(opts, :max_per_period)
     max_periods = Keyword.fetch!(opts, :max_periods)
     scan_windows = Keyword.fetch!(opts, :scan_windows)
+    subreddits = Keyword.get(opts, :subreddits)
 
     if min_per_period > max_per_period do
       raise ArgumentError, "min_per_period must not be greater than max_per_period"
@@ -150,7 +185,7 @@ defmodule ListenList.Releases do
     intervals
     |> Enum.chunk_every(max_periods)
     |> Enum.reduce_while([], fn batch, periods ->
-      releases_by_index = fetch_releases_for_intervals(batch, max_per_period)
+      releases_by_index = fetch_releases_for_intervals(batch, max_per_period, subreddits)
 
       periods =
         Enum.reduce_while(batch, periods, fn interval, periods ->
@@ -181,13 +216,37 @@ defmodule ListenList.Releases do
   # One round trip per batch. The lateral subquery applies the score/id
   # ordering and limit separately to each interval, so a sparse scan never
   # transfers every release from those weeks to the application.
-  defp fetch_releases_for_intervals(intervals, max_per_period) do
-    releases =
-      from r in Release,
-        select: [:id, :thumbnail_url, :artist, :album, :score, :post_url, :url, :post_created_at],
+  defp fetch_releases_for_intervals(intervals, max_per_period, subreddits) do
+    # Deduplicate cross-subreddit posts per interval before limiting, so duplicates
+    # don't take up slots in a period.
+    deduped_releases =
+      from(r in Release,
+        select: [
+          :id,
+          :thumbnail_url,
+          :artist,
+          :album,
+          :subreddit,
+          :score,
+          :post_url,
+          :url,
+          :post_created_at
+        ],
         where: r.import_status in ^@public_import_statuses,
         where: r.post_created_at >= parent_as(:interval).start_date,
         where: r.post_created_at < parent_as(:interval).end_date,
+        distinct: [asc: Macros.release_dedupe_key(r)],
+        order_by: [
+          asc: Macros.release_dedupe_key(r),
+          desc: r.score,
+          asc: r.post_created_at,
+          asc: r.id
+        ]
+      )
+      |> filter_by_subreddits(subreddits)
+
+    releases =
+      from r in subquery(deduped_releases),
         order_by: [desc: r.score, asc: r.id],
         limit: ^max_per_period
 
@@ -207,6 +266,12 @@ defmodule ListenList.Releases do
     |> Enum.group_by(fn {index, _release} -> index end, fn {_index, release} -> release end)
   end
 
+  defp filter_by_subreddits(query, nil), do: query
+  defp filter_by_subreddits(query, []), do: where(query, [r], false)
+
+  defp filter_by_subreddits(query, subreddits),
+    do: where(query, [r], r.subreddit in ^subreddits)
+
   @doc """
   Fetches the window of periods ending at `end_date` and classifies the result
   against the periods already on screen (`window`, newest first).
@@ -221,10 +286,12 @@ defmodule ListenList.Releases do
 
   Options are passed to `list_top_releases_grouped_by_period/3`; the required
   ones (`:max_per_period`, `:max_periods`) default to a feed-sized window here.
+  The feed browsing window defaults to `:min_per_period` of 1 so low-volume
+  subreddits still show periods and their "View all" links.
   """
   def fetch_period_window(end_date, period, window, opts) do
     opts =
-      Keyword.merge([min_per_period: 4, max_per_period: 5, scan_windows: 0], opts)
+      Keyword.merge([min_per_period: 1, max_per_period: 5, scan_windows: 0], opts)
 
     periods = list_top_releases_grouped_by_period(to_datetime(end_date), period, opts)
 
