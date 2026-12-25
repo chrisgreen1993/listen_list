@@ -112,6 +112,37 @@ defmodule ListenList.ReleasesTest do
 
       assert Releases.get_release!(release.id).embed == embed
     end
+
+    test "keeps an existing thumbnail when a reimport has no artwork" do
+      release =
+        release_fixture(%{
+          reddit_id: "thumbnail-preserve",
+          thumbnail_url: "https://example.com/art.jpg"
+        })
+
+      incoming =
+        release
+        |> Release.to_storable_map()
+        |> Map.put(:thumbnail_url, nil)
+
+      Releases.create_or_update_releases([incoming])
+
+      assert Releases.get_release!(release.id).thumbnail_url == "https://example.com/art.jpg"
+    end
+
+    test "updates an existing thumbnail when a reimport has artwork" do
+      release = release_fixture(%{reddit_id: "thumbnail-update", thumbnail_url: nil})
+
+      incoming =
+        release
+        |> Release.to_storable_map()
+        |> Map.put(:thumbnail_url, "https://example.com/new-art.jpg")
+
+      Releases.create_or_update_releases([incoming])
+
+      assert Releases.get_release!(release.id).thumbnail_url ==
+               "https://example.com/new-art.jpg"
+    end
   end
 
   describe "period windows" do

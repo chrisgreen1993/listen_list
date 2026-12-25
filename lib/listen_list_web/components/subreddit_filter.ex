@@ -22,6 +22,8 @@ defmodule ListenListWeb.Components.SubredditFilter do
     Enum.filter(all(), &MapSet.member?(selected, &1))
   end
 
+  def parse(_), do: all()
+
   @doc "Encodes the selected subreddits as a URL param, or nil for the default all-selected state."
   def to_param(selected) do
     cond do

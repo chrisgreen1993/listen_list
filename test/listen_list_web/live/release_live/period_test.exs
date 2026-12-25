@@ -44,6 +44,19 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     assert {:error, {:redirect, %{to: "/"}}} = live(conn, period_path(period: "bogus"))
   end
 
+  test "falls back to all subreddits for malformed subreddit params", %{conn: conn} do
+    create_releases(4, prefix: "indie", subreddit: "indieheads")
+
+    {:ok, view, _html} = live(conn, period_path() <> "&subreddits[]=hiphopheads")
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="true"]|
+           )
+
+    assert render(view) =~ "indie Artist 1"
+  end
+
   test "links period tabs to the index and marks the current period", %{conn: conn} do
     {:ok, view, _html} = live(conn, period_path())
 

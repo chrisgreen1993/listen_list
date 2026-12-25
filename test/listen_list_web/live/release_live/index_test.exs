@@ -305,6 +305,19 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute render(view) =~ "indieheads Artist 1"
   end
 
+  test "falls back to all subreddits for malformed subreddit params", %{conn: conn} do
+    create_filter_releases("indieheads", 5, 500)
+
+    {:ok, view, _html} = live(conn, "/?subreddits[]=hiphopheads")
+
+    for subreddit <- ["indieheads", "hiphopheads", "popheads"] do
+      assert has_element?(
+               view,
+               ~s|button[phx-value-subreddit="#{subreddit}"][aria-pressed="true"]|
+             )
+    end
+  end
+
   describe "release modal" do
     defp open_modal(conn, attrs) do
       [release | _] = create_week(0, 5, attrs)

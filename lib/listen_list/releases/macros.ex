@@ -48,6 +48,14 @@ defmodule ListenList.Releases.Macros do
               {:embed, fragment("COALESCE(excluded.embed, ?)", field(r, :embed))}
             end
 
+          :thumbnail_url ->
+            # only replace an existing thumbnail when the incoming post has artwork, so a
+            # failed or unavailable artwork lookup never wipes out data we already have
+            quote do
+              {:thumbnail_url,
+               fragment("COALESCE(excluded.thumbnail_url, ?)", field(r, :thumbnail_url))}
+            end
+
           _ ->
             # the rest of the fields we just update with the new value
             quote do
