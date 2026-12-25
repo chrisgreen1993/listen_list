@@ -70,11 +70,10 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, "#feed[data-prev]")
   end
 
-  test "skips weeks without enough releases", %{conn: conn} do
+  test "keeps scanning past weeks with no releases", %{conn: conn} do
     create_week(0, 6)
     create_week(1, 6)
-    # A quiet stretch: two releases is below the minimum per period.
-    create_week(2, 2)
+    # A week with no releases is skipped.
     create_week(3, 6)
 
     {:ok, view, _html} = live(conn, ~p"/")
@@ -84,6 +83,31 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, period_block(2))
     # ... and the feed keeps going past it instead of ending there.
     assert has_element?(view, period_block(3))
+  end
+
+  test "shows periods with fewer than four releases", %{conn: conn} do
+    create_week(0, 6)
+    create_week(1, 6)
+    create_week(2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, period_block(2))
+    assert has_element?(view, ~s|#{period_block(2)} a|, "View all →")
+  end
+
+  test "shows a period and View all link for a low-volume filtered subreddit", %{conn: conn} do
+    create_filter_releases("popheads", 2, 500)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/?#{[period: "week", subreddits: "popheads"]}")
+
+    assert has_element?(view, period_block(0))
+
+    expected_path =
+      ~p"/releases?#{[period: :week, start: week_end(0) |> Timex.shift(weeks: -1), end: week_end(0), subreddits: "popheads"]}"
+
+    assert has_element?(view, ~s|#{period_block(0)} a[href="#{expected_path}"]|, "View all →")
   end
 
   test "appends older periods and mirrors the window in the URL", %{conn: conn} do

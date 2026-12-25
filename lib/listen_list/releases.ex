@@ -102,6 +102,7 @@ defmodule ListenList.Releases do
     DateTime.utc_now()
     |> Time.end_of_release_period(:week)
     |> list_top_releases_grouped_by_period(:week,
+      min_per_period: 4,
       max_per_period: 4,
       max_periods: 1
     )
@@ -285,10 +286,12 @@ defmodule ListenList.Releases do
 
   Options are passed to `list_top_releases_grouped_by_period/3`; the required
   ones (`:max_per_period`, `:max_periods`) default to a feed-sized window here.
+  The feed browsing window defaults to `:min_per_period` of 1 so low-volume
+  subreddits still show periods and their "View all" links.
   """
   def fetch_period_window(end_date, period, window, opts) do
     opts =
-      Keyword.merge([min_per_period: 4, max_per_period: 5, scan_windows: 0], opts)
+      Keyword.merge([min_per_period: 1, max_per_period: 5, scan_windows: 0], opts)
 
     periods = list_top_releases_grouped_by_period(to_datetime(end_date), period, opts)
 

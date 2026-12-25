@@ -215,6 +215,7 @@ defmodule ListenList.ReleasesTest do
 
       strict =
         Releases.fetch_period_window(~D[2020-01-09], :week, [],
+          min_per_period: 4,
           max_periods: 2,
           scan_windows: 0
         )
@@ -225,6 +226,7 @@ defmodule ListenList.ReleasesTest do
 
       scanning =
         Releases.fetch_period_window(~D[2020-01-09], :week, [],
+          min_per_period: 4,
           max_periods: 2,
           scan_windows: 1
         )
@@ -438,6 +440,12 @@ defmodule ListenList.ReleasesTest do
       end
 
       assert length(Releases.list_releases_for_period(start_date, end_date, 10)) == 2
+    end
+
+    test "weekly email still requires four qualifying releases" do
+      create_week(0, 3)
+
+      assert Releases.list_top_releases_for_weekly_email() == nil
     end
   end
 
