@@ -36,6 +36,7 @@ defmodule ListenListWeb.Router do
       on_mount: [{ListenListWeb.UserAuth, :mount_current_scope}] do
       live "/", ReleaseLive.Index, :index
       live "/releases", ReleaseLive.Period, :index
+      live "/search", ReleaseLive.Search, :index
       live "/users/log-in/:token", UserLive.Confirmation, :new
     end
 

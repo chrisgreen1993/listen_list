@@ -39,7 +39,7 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
   test "renders the index page when the current period has no releases", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/")
 
-    assert html =~ "Send me new music"
+    assert html =~ "Discover new music"
   end
 
   test "shows the newest periods and no previous cursor", %{conn: conn} do
@@ -176,7 +176,7 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
   test "account buttons open the single email-only account modal", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    assert has_element?(view, ~s|button#nav-newsletter|, "Send me new music")
+    assert has_element?(view, ~s|button#nav-newsletter|, "Discover new music")
     assert has_element?(view, ~s|button#top-signin|, "Sign in")
     assert has_element?(view, ~s|button#nav-saved|, "Saved")
     refute has_element?(view, "#account-modal-title")
