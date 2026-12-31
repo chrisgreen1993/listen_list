@@ -21,7 +21,7 @@ ARG RUNNER_IMAGE="debian:${DEBIAN_VERSION}"
 FROM ${BUILDER_IMAGE} as builder
 
 # install build dependencies
-RUN apt-get update -y && apt-get install -y build-essential git \
+RUN apt-get update -y && apt-get install -y build-essential git curl \
     && apt-get clean && rm -f /var/lib/apt/lists/*_*
 
 # prepare build dir
@@ -50,6 +50,16 @@ COPY priv priv
 COPY lib lib
 
 COPY assets assets
+
+# Pre-fetch the Tailwind CLI. The tailwind Mix package downloads it with Erlang's
+# :httpc, which verifies certificates at depth 2 and rejects GitHub's current
+# certificate chain (`max_path_length_reached`). curl/OpenSSL handles the chain
+# fine. Keep this version in sync with `config :tailwind, version` in
+# config/config.exs.
+RUN mkdir -p /app/_build \
+    && curl -fsSL -o /app/_build/tailwind-linux-x64-3.4.19 \
+       https://github.com/tailwindlabs/tailwindcss/releases/download/v3.4.19/tailwindcss-linux-x64 \
+    && chmod +x /app/_build/tailwind-linux-x64-3.4.19
 
 # compile assets
 RUN mix assets.deploy
