@@ -27,6 +27,8 @@ defmodule ListenList.Jobs.WeeklyEmailJobTest do
     for i <- 1..4 do
       release_fixture(%{
         reddit_id: "weekly-job-#{i}",
+        artist: "Weekly Artist #{i}",
+        album: "Weekly Album #{i}",
         score: 100 - i,
         post_created_at: week_start
       })

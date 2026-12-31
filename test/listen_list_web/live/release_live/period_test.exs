@@ -20,9 +20,14 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     post_created_at =
       Keyword.get(opts, :post_created_at, DateTime.new!(@period_start, ~T[12:00:00], "Etc/UTC"))
 
+    subreddit = Keyword.get(opts, :subreddit, "indieheads")
+
     for i <- 1..count do
       release_fixture(%{
         reddit_id: "#{prefix}-#{i}",
+        artist: "#{prefix} Artist #{i}",
+        album: "#{prefix} Album #{i}",
+        subreddit: subreddit,
         score: 1_000 - i,
         post_created_at: post_created_at
       })
@@ -33,6 +38,23 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     {:ok, _view, html} = live(conn, period_path(start: ~D[1990-01-01], end: ~D[1990-02-01]))
 
     assert html =~ "Top releases"
+  end
+
+  test "redirects to the index for an unknown period", %{conn: conn} do
+    assert {:error, {:redirect, %{to: "/"}}} = live(conn, period_path(period: "bogus"))
+  end
+
+  test "falls back to all subreddits for malformed subreddit params", %{conn: conn} do
+    create_releases(4, prefix: "indie", subreddit: "indieheads")
+
+    {:ok, view, _html} = live(conn, period_path() <> "&subreddits[]=hiphopheads")
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="true"]|
+           )
+
+    assert render(view) =~ "indie Artist 1"
   end
 
   test "links period tabs to the index and marks the current period", %{conn: conn} do
@@ -51,6 +73,70 @@ defmodule ListenListWeb.ReleaseLive.PeriodTest do
     assert has_element?(view, "#account-modal-title", "Sign in or sign up")
     assert has_element?(view, ~s|#account_modal_form input#account_modal_email[required]|)
     refute has_element?(view, "#account_modal_name")
+  end
+
+  test "restores the subreddit filter from the URL and keeps it on period tabs", %{
+    conn: conn
+  } do
+    create_releases(4, prefix: "hiphop", subreddit: "hiphopheads")
+    create_releases(4, prefix: "indie", subreddit: "indieheads")
+
+    {:ok, view, _html} = live(conn, period_path(subreddits: "hiphopheads"))
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="hiphopheads"][aria-pressed="true"]|
+           )
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="false"]|
+           )
+
+    html = render(view)
+    assert html =~ "hiphop Artist 1"
+    refute html =~ "indie Artist 1"
+    assert has_element?(view, ~s|a[href="/?period=week&subreddits=hiphopheads"]|)
+  end
+
+  test "deselecting a subreddit rebuilds the period and keeps the filter in the URL", %{
+    conn: conn
+  } do
+    create_releases(4, prefix: "hiphop", subreddit: "hiphopheads")
+    create_releases(4, prefix: "indie", subreddit: "indieheads")
+
+    {:ok, view, _html} = live(conn, period_path())
+
+    assert render(view) =~ "hiphop Artist 1"
+    assert render(view) =~ "indie Artist 1"
+
+    view
+    |> element(~s|button[phx-value-subreddit="hiphopheads"]|)
+    |> render_click()
+
+    html = render(view)
+    refute html =~ "hiphop Artist 1"
+    assert html =~ "indie Artist 1"
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="hiphopheads"][aria-pressed="false"]|
+           )
+
+    assert_patch(view, period_path(subreddits: "indieheads,popheads"))
+  end
+
+  test "pagination preserves the subreddit filter", %{conn: conn} do
+    create_releases(70, prefix: "hiphop", subreddit: "hiphopheads")
+
+    {:ok, view, _html} = live(conn, period_path(subreddits: "hiphopheads"))
+
+    render_click(view, "next_page")
+
+    assert_patch(
+      view,
+      ~p"/releases?#{[period: :week, start: @period_start, end: @period_end, page: 2, subreddits: "hiphopheads"]}"
+    )
   end
 
   test "renders the first window of releases", %{conn: conn} do

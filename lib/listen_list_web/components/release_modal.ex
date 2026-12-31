@@ -29,6 +29,21 @@ defmodule ListenListWeb.Components.ReleaseModal do
       >
         {@release.artist}
       </p>
+      <p
+        :if={@release.subreddit}
+        id="release-modal-subreddit"
+        class="mb-0 mt-2 font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-muted"
+      >
+        from
+        <a
+          href={"https://reddit.com/r/#{@release.subreddit}"}
+          target="_blank"
+          rel="noreferrer"
+          class="border-b-2 border-ink text-accent transition-colors duration-150 hover:border-accent"
+        >
+          r/{@release.subreddit}
+        </a>
+      </p>
       <div class="mt-3">
         <.save_button
           id={"save-modal-#{@release.id}"}

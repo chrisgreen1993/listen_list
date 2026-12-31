@@ -7,29 +7,79 @@ defmodule ListenList.Reddit.Post do
   defp release_field_mappers do
     %{
       "id" => &%{reddit_id: &1},
+      "subreddit" => &%{subreddit: &1},
       "url" => &%{url: remove_invalid_url(&1)},
       "score" => &%{score: &1},
       "permalink" => &%{post_url: "https://reddit.com" <> &1},
       "created_utc" => &created_timestamp_to_post_created_at/1,
-      "thumbnail" => &%{thumbnail_url: &1 |> HtmlEntities.decode() |> remove_invalid_url()},
       "secure_media" => &%{embed: &1["oembed"]}
     }
   end
 
-  defp remove_invalid_url(url) do
+  defp remove_invalid_url(url) when is_binary(url) do
     uri = URI.parse(url)
-    valid? = uri.scheme != nil && uri.host =~ "."
-    if valid?, do: url, else: nil
+
+    if uri.scheme != nil and is_binary(uri.host) and uri.host =~ ".", do: url, else: nil
   end
 
-  # Check that the title is valid and that the post has not been removed
-  def valid?(%{"removed_by_category" => removed_by_category, "title" => title}) do
-    valid_title?(title) && is_nil(removed_by_category)
+  defp remove_invalid_url(_), do: nil
+
+  @doc """
+  Returns the post's artwork URL, falling back to Reddit's preview image when
+  the thumbnail is missing. Search results for some subreddits omit the
+  thumbnail, while the post details endpoint provides the preview.
+  """
+  def thumbnail_url(post) when is_map(post) do
+    case normalize_thumbnail_url(post["thumbnail"]) do
+      nil -> preview_thumbnail_url(post)
+      url -> url
+    end
   end
 
-  def valid?(%{"title" => title}), do: valid_title?(title)
+  def thumbnail_url(_), do: nil
 
-  defp valid_title?(title), do: String.starts_with?(title, @new_release_identifier)
+  def has_thumbnail?(post), do: not is_nil(thumbnail_url(post))
+
+  defp preview_thumbnail_url(%{
+         "preview" => %{"images" => [%{"source" => %{"url" => url}} | _]}
+       }) do
+    normalize_thumbnail_url(url)
+  end
+
+  defp preview_thumbnail_url(_), do: nil
+
+  defp normalize_thumbnail_url(url) when is_binary(url) do
+    url |> HtmlEntities.decode() |> remove_invalid_url()
+  end
+
+  defp normalize_thumbnail_url(_), do: nil
+
+  # Check that the post matches the fresh album format for the subreddit and has not been removed.
+  # Most subreddits put the tag in the title, while some use it as the post flair.
+  def valid?(post, match \\ :title)
+
+  def valid?(%{"removed_by_category" => removed_by_category} = post, match) do
+    matches_identifier?(post, match) && is_nil(removed_by_category)
+  end
+
+  def valid?(post, match) when is_map(post), do: matches_identifier?(post, match)
+
+  defp matches_identifier?(%{"title" => title}, :title), do: valid_title?(title)
+
+  defp matches_identifier?(%{"link_flair_text" => flair}, :flair), do: valid_flair?(flair)
+
+  defp matches_identifier?(_, _), do: false
+
+  defp valid_title?(title) when is_binary(title),
+    do: String.starts_with?(title, @new_release_identifier)
+
+  defp valid_title?(_), do: false
+
+  defp valid_flair?(flair) when is_binary(flair) do
+    flair |> String.trim() |> String.upcase() == String.upcase(@new_release_identifier)
+  end
+
+  defp valid_flair?(_), do: false
 
   # Extract the artist and album from the post title
   # The title should be in the format "[FRESH ALBUM] Artist - Album"
@@ -106,6 +156,7 @@ defmodule ListenList.Reddit.Post do
         acc
       end
     end)
+    |> Map.merge(%{thumbnail_url: thumbnail_url(post)})
     |> Map.merge(extract_artist_and_album(post))
     |> Map.merge(%{post_raw: post, import_type: import_type})
   end

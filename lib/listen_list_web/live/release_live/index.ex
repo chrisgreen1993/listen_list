@@ -4,6 +4,8 @@ defmodule ListenListWeb.ReleaseLive.Index do
   alias ListenList.Releases
   alias ListenList.SavedReleases
   alias ListenList.Utils.Time
+  alias ListenListWeb.Components.SubredditFilter
+  alias ListenListWeb.PeriodParam
   alias ListenListWeb.ReleaseLive.SaveEvents
 
   # Periods fetched per window, and how many periods the stream keeps in the DOM.
@@ -29,6 +31,8 @@ defmodule ListenListWeb.ReleaseLive.Index do
        # how many periods a :replace load fetches: one window when starting
        # fresh, three when restoring a cursor so the document height matches
        restore_count: @max_periods,
+       selected_subreddits: SubredditFilter.all(),
+       subreddit_param: nil,
        start_of_releases?: true,
        end_of_releases?: false,
        release: nil,
@@ -40,7 +44,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
   @impl true
   def handle_params(params, _url, socket) do
-    period = Map.get(params, "period", "week") |> String.to_atom()
+    period = Map.get(params, "period", "week") |> PeriodParam.parse_or_default()
 
     max_per_period =
       case period do
@@ -57,19 +61,23 @@ defmodule ListenListWeb.ReleaseLive.Index do
       |> DateTime.to_date()
 
     cursor = parse_date(params["before"])
+    selected_subreddits = SubredditFilter.parse(params["subreddits"])
     period_changed? = socket.assigns.selected_period != period
+    filter_changed? = socket.assigns.selected_subreddits != selected_subreddits
 
     socket =
       socket
       |> assign(
         selected_period: period,
         max_per_period: max_per_period,
-        latest_period: latest_period
+        latest_period: latest_period,
+        selected_subreddits: selected_subreddits,
+        subreddit_param: SubredditFilter.to_param(selected_subreddits)
       )
 
     cond do
       # Our own pagination pushed this URL: the window is already on screen.
-      not period_changed? and cursor_matches?(socket, cursor) ->
+      not period_changed? and not filter_changed? and cursor_matches?(socket, cursor) ->
         {:noreply, socket}
 
       # A cursor from the URL: rebuild the window it describes (back/forward
@@ -120,6 +128,12 @@ defmodule ListenListWeb.ReleaseLive.Index do
     {:noreply, assign(socket, :account_modal, %{release_id: nil, pending_release: nil})}
   end
 
+  def handle_event("toggle_subreddit", %{"subreddit" => subreddit}, socket) do
+    selected = SubredditFilter.toggle(socket.assigns.selected_subreddits, subreddit)
+    path = index_path(socket.assigns.selected_period, nil, selected)
+    {:noreply, push_patch(socket, to: path)}
+  end
+
   def handle_event("hide_account_modal", _params, socket) do
     {:noreply, assign(socket, :account_modal, nil)}
   end
@@ -166,7 +180,8 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
       case Releases.list_top_releases_grouped_by_period(end_date, period,
              max_per_period: max_per_period,
-             max_periods: 1
+             max_periods: 1,
+             subreddits: SubredditFilter.query_subreddits(socket.assigns.selected_subreddits)
            ) do
         [%{period_end: ^period_end} = block] ->
           stream_insert(socket, :releases, block, update_only: true)
@@ -189,6 +204,7 @@ defmodule ListenListWeb.ReleaseLive.Index do
       max_periods: max_periods,
       max_per_period: max_per_period,
       latest_period: latest_period,
+      selected_subreddits: selected_subreddits,
       window: window
     } = socket.assigns
 
@@ -199,7 +215,8 @@ defmodule ListenListWeb.ReleaseLive.Index do
       max_periods: if(direction == :replace, do: socket.assigns.restore_count, else: max_periods),
       # A quiet stretch of periods should not end the feed: keep looking a
       # bounded number of windows further back for qualifying periods.
-      scan_windows: @scan_windows
+      scan_windows: @scan_windows,
+      subreddits: SubredditFilter.query_subreddits(selected_subreddits)
     ]
 
     fetch = Releases.fetch_period_window(end_date, period, window, fetch_opts)
@@ -207,11 +224,14 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
     case {direction, fetch.periods} do
       {:replace, []} ->
+        # An empty feed has nothing above or below it. Marking both ends reached
+        # also removes the sentinels, so the infinite-scroll hook cannot keep
+        # requesting pages against a no-op window.
         socket
         |> assign(
           window: [],
           window_cursor: nil,
-          start_of_releases?: false,
+          start_of_releases?: true,
           end_of_releases?: true
         )
         |> stream(:releases, [], reset: true)
@@ -305,15 +325,30 @@ defmodule ListenListWeb.ReleaseLive.Index do
 
     socket = assign(socket, window_cursor: List.first(window))
 
-    path =
+    before =
       if newest_loaded?(window, latest_period) or window == [] do
-        ~p"/?period=#{period}"
+        nil
       else
-        ~p"/?period=#{period}&before=#{Time.iso_date(List.first(window))}"
+        List.first(window)
       end
 
-    push_patch(socket, to: path, replace: true)
+    push_patch(socket,
+      to: index_path(period, before, socket.assigns.selected_subreddits),
+      replace: true
+    )
   end
+
+  defp index_path(period, before, selected_subreddits) do
+    params =
+      [period: period]
+      |> maybe_add_param(:before, before && Time.iso_date(before))
+      |> maybe_add_param(:subreddits, SubredditFilter.to_param(selected_subreddits))
+
+    ~p"/?#{params}"
+  end
+
+  defp maybe_add_param(params, _key, nil), do: params
+  defp maybe_add_param(params, key, value), do: params ++ [{key, value}]
 
   defp parse_date(nil), do: nil
 

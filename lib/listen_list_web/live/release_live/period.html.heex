@@ -1,9 +1,11 @@
 <.site_nav
   period={@period}
   current_value="true"
+  subreddit_param={@subreddit_param}
   current_scope={@current_scope}
   account_modal={@account_modal}
 />
+<.subreddit_filter selected={@selected_subreddits} />
 
 <.period_header period={@period} period_start_date={@start_date} period_end_date={@end_date} />
 

@@ -36,10 +36,29 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     end
   end
 
+  defp create_filter_releases(subreddit, count, score_base) do
+    start_date = week_end(0) |> Timex.shift(weeks: -1) |> Date.add(1)
+
+    for i <- 1..count do
+      release_fixture(%{
+        reddit_id: "filter-#{subreddit}-#{i}",
+        artist: "#{subreddit} Artist #{i}",
+        album: "#{subreddit} Album #{i}",
+        subreddit: subreddit,
+        score: score_base - i,
+        thumbnail_url: "https://example.com/artwork.jpg",
+        post_created_at: DateTime.new!(start_date, ~T[12:00:00], "Etc/UTC")
+      })
+    end
+  end
+
   test "renders the index page when the current period has no releases", %{conn: conn} do
-    {:ok, _view, html} = live(conn, ~p"/")
+    {:ok, view, html} = live(conn, ~p"/")
 
     assert html =~ "Send me new music"
+    refute has_element?(view, "#feed[data-next]")
+    refute has_element?(view, "#feed[data-prev]")
+    refute has_element?(view, ~s|[data-role="top-sentinel"]|)
   end
 
   test "shows the newest periods and no previous cursor", %{conn: conn} do
@@ -54,11 +73,10 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, "#feed[data-prev]")
   end
 
-  test "skips weeks without enough releases", %{conn: conn} do
+  test "keeps scanning past weeks with no releases", %{conn: conn} do
     create_week(0, 6)
     create_week(1, 6)
-    # A quiet stretch: two releases is below the minimum per period.
-    create_week(2, 2)
+    # A week with no releases is skipped.
     create_week(3, 6)
 
     {:ok, view, _html} = live(conn, ~p"/")
@@ -68,6 +86,31 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, period_block(2))
     # ... and the feed keeps going past it instead of ending there.
     assert has_element?(view, period_block(3))
+  end
+
+  test "shows periods with fewer than four releases", %{conn: conn} do
+    create_week(0, 6)
+    create_week(1, 6)
+    create_week(2, 2)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, period_block(2))
+    assert has_element?(view, ~s|#{period_block(2)} a|, "View all →")
+  end
+
+  test "shows a period and View all link for a low-volume filtered subreddit", %{conn: conn} do
+    create_filter_releases("popheads", 2, 500)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/?#{[period: "week", subreddits: "popheads"]}")
+
+    assert has_element?(view, period_block(0))
+
+    expected_path =
+      ~p"/releases?#{[period: :week, start: week_end(0) |> Timex.shift(weeks: -1), end: week_end(0), subreddits: "popheads"]}"
+
+    assert has_element?(view, ~s|#{period_block(0)} a[href="#{expected_path}"]|, "View all →")
   end
 
   test "appends older periods and mirrors the window in the URL", %{conn: conn} do
@@ -173,6 +216,12 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, ~s|a[href="/?period=week"].bg-forest|)
   end
 
+  test "falls back to week for an unknown period param", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/?period=bogus")
+
+    assert has_element?(view, ~s|a[href="/?period=week"][aria-current="page"].bg-forest|)
+  end
+
   test "account buttons open the single email-only account modal", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
@@ -196,6 +245,138 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
     refute has_element?(view, "#account-modal-title")
   end
 
+  test "lists the subreddit filters, all selected by default", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    for subreddit <- ["indieheads", "hiphopheads", "popheads"] do
+      assert has_element?(
+               view,
+               ~s|button[phx-click="toggle_subreddit"][phx-value-subreddit="#{subreddit}"][aria-pressed="true"]|
+             )
+    end
+  end
+
+  test "deselecting a subreddit filters the feed and mirrors the selection in the URL", %{
+    conn: conn
+  } do
+    create_filter_releases("indieheads", 5, 500)
+    create_filter_releases("hiphopheads", 5, 1_000)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    html = render(view)
+    assert html =~ "hiphopheads Artist 1"
+    refute html =~ "indieheads Artist 1"
+
+    view
+    |> element(~s|button[phx-value-subreddit="hiphopheads"]|)
+    |> render_click()
+
+    html = render(view)
+    assert html =~ "indieheads Artist 1"
+    refute html =~ "hiphopheads Artist 1"
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="hiphopheads"][aria-pressed="false"]|
+           )
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="true"]|
+           )
+
+    assert_patch(view, ~p"/?#{[period: "week", subreddits: "indieheads,popheads"]}")
+
+    assert has_element?(
+             view,
+             ~s|a[href="/?period=month&subreddits=indieheads%2Cpopheads"]|
+           )
+  end
+
+  test "restores the subreddit filter from the URL", %{conn: conn} do
+    create_filter_releases("indieheads", 5, 500)
+    create_filter_releases("hiphopheads", 5, 1_000)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/?#{[period: "week", subreddits: "hiphopheads"]}")
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="hiphopheads"][aria-pressed="true"]|
+           )
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="false"]|
+           )
+
+    html = render(view)
+    assert html =~ "hiphopheads Artist 1"
+    refute html =~ "indieheads Artist 1"
+  end
+
+  test "falls back to all subreddits when none are requested", %{conn: conn} do
+    create_filter_releases("indieheads", 5, 500)
+
+    {:ok, view, _html} = live(conn, ~p"/?#{[period: "week", subreddits: "none"]}")
+
+    for subreddit <- ["indieheads", "hiphopheads", "popheads"] do
+      assert has_element?(
+               view,
+               ~s|button[phx-value-subreddit="#{subreddit}"][aria-pressed="true"]|
+             )
+    end
+
+    assert render(view) =~ "indieheads Artist 1"
+  end
+
+  test "does not allow deselecting the last selected subreddit", %{conn: conn} do
+    create_filter_releases("indieheads", 5, 500)
+    create_filter_releases("hiphopheads", 5, 1_000)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view
+    |> element(~s|button[phx-value-subreddit="hiphopheads"]|)
+    |> render_click()
+
+    view
+    |> element(~s|button[phx-value-subreddit="popheads"]|)
+    |> render_click()
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="true"][disabled]|
+           )
+
+    # Even if an event arrives directly, the last selection is preserved.
+    render_click(view, "toggle_subreddit", %{"subreddit" => "indieheads"})
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="indieheads"][aria-pressed="true"]|
+           )
+
+    assert has_element?(
+             view,
+             ~s|button[phx-value-subreddit="hiphopheads"][aria-pressed="false"]|
+           )
+  end
+
+  test "falls back to all subreddits for malformed subreddit params", %{conn: conn} do
+    create_filter_releases("indieheads", 5, 500)
+
+    {:ok, view, _html} = live(conn, "/?subreddits[]=hiphopheads")
+
+    for subreddit <- ["indieheads", "hiphopheads", "popheads"] do
+      assert has_element?(
+               view,
+               ~s|button[phx-value-subreddit="#{subreddit}"][aria-pressed="true"]|
+             )
+    end
+  end
+
   describe "release modal" do
     defp open_modal(conn, attrs) do
       [release | _] = create_week(0, 5, attrs)
@@ -216,6 +397,14 @@ defmodule ListenListWeb.ReleaseLive.IndexTest do
       assert html =~ ~s(id="release-modal-title")
       assert html =~ ~s(id="release-modal-description")
       assert html =~ "pr-12"
+    end
+
+    test "shows the subreddit on the card and in the modal", %{conn: conn} do
+      {_release, html} = open_modal(conn, %{embed: nil, subreddit: "hiphopheads"})
+
+      assert html =~ ~s(id="release-modal-subreddit")
+      assert html =~ "https://reddit.com/r/hiphopheads"
+      assert html =~ "r/hiphopheads"
     end
 
     test "renders the bandcamp player", %{conn: conn} do
