@@ -38,7 +38,10 @@ defmodule ListenListWeb.Components.ReleaseCard do
           <p class="m-0 text-[11px] font-extrabold uppercase leading-[1.45] tracking-[0.1em] text-muted">
             {@release.artist}
           </p>
-          <h2 class="mb-2.5 mt-1 text-xl font-extrabold leading-[1.08] tracking-[-0.02em] transition-colors duration-150 group-hover:text-accent">
+          <h2
+            class="mb-2.5 mt-1 line-clamp-4 text-xl font-extrabold leading-[1.08] tracking-[-0.02em] transition-colors duration-150 group-hover:text-accent"
+            title={@release.album}
+          >
             {@release.album}
           </h2>
           <p class="m-0 flex">
