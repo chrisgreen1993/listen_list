@@ -80,8 +80,10 @@ defmodule ListenListWeb.Components.SiteNav do
       <div class="flex flex-wrap items-center gap-2.5">
         <form
           id="release-search-form"
+          phx-hook="SearchForm"
           action={~p"/search"}
           method="get"
+          novalidate
           role="search"
           class="flex items-center gap-2"
         >
@@ -92,6 +94,8 @@ defmodule ListenListWeb.Components.SiteNav do
             name="q"
             value={@query}
             placeholder="Album or artist…"
+            required
+            pattern=".*\S.*"
             maxlength="200"
             autocomplete="off"
             class="w-44 rounded-none border-2 border-ink bg-paper px-3 py-2.5 font-mono text-xs text-ink shadow-sticker outline-none transition-[box-shadow,border-color] duration-150 placeholder:text-[#8b8172] focus:[outline:3px_solid_#f2c14e] focus:outline-offset-2 sm:w-56"
