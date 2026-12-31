@@ -1,0 +1,82 @@
+<.site_nav
+  period={nil}
+  search?
+  query={@query}
+  current_scope={@current_scope}
+  account_modal={@account_modal}
+/>
+
+<section aria-labelledby="search-heading" class="mt-12">
+  <h1
+    id="search-heading"
+    class="mb-4 border-b-[3px] border-ink pb-3 font-display text-[clamp(24px,3.4vw,38px)] font-normal uppercase leading-none"
+  >
+    Search Results
+  </h1>
+
+  <div aria-live="polite" class="font-body text-ink">
+    <p :if={@search_status == :initial} id="search-initial">
+      Enter an album or artist name to search the release archive.
+    </p>
+    <p :if={@search_status == :invalid} id="search-invalid">
+      Enter a valid album or artist name of 200 characters or fewer.
+    </p>
+    <p :if={@search_status == :no_matches} id="search-no-matches">
+      No releases match “{@query}”.
+    </p>
+    <p :if={@search_status == :out_of_range} id="search-out-of-range">
+      No releases on this page.
+    </p>
+  </div>
+
+  <div
+    :if={@releases != []}
+    id="search-results"
+    class="grid grid-cols-1 gap-x-[14px] gap-y-6 pb-8 sm:grid-cols-2 md:grid-cols-3 md:gap-x-[22px] md:gap-y-[30px] lg:grid-cols-5"
+  >
+    <.release_card
+      :for={release <- @releases}
+      id={"search-release-#{release.id}"}
+      release={release}
+      on_click="show_release_modal"
+      saved?={MapSet.member?(@saved_ids, release.id)}
+      on_toggle="toggle_save"
+      lazy_load?
+    />
+  </div>
+
+  <nav
+    :if={
+      @search_status == :out_of_range or
+        (@search_status == :results and (@page > 1 or @has_next?))
+    }
+    aria-label="Search results pages"
+    class="flex flex-wrap items-center gap-4 pb-8 font-mono text-sm font-bold underline"
+  >
+    <.link
+      :if={@search_status == :out_of_range}
+      id="search-first-page"
+      patch={search_path(@query, 1)}
+    >
+      Back to first page
+    </.link>
+    <.link
+      :if={@search_status == :results and @page > 1}
+      id="search-previous-page"
+      patch={search_path(@query, @page - 1)}
+    >
+      Previous
+    </.link>
+    <.link :if={@has_next?} id="search-next-page" patch={search_path(@query, @page + 1)}>
+      Next
+    </.link>
+  </nav>
+</section>
+
+<.release_modal
+  :if={@release}
+  release={@release}
+  saved?={MapSet.member?(@saved_ids, @release.id)}
+  on_toggle="toggle_save"
+  on_cancel="hide_release_modal"
+/>

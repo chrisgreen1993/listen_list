@@ -212,7 +212,7 @@ defmodule ListenListWeb.ReleaseLive.SavedTest do
   test "browse nav shows Saved and modal account controls", %{conn: conn, user: user} do
     {:ok, view, signed_out_html} = live(build_conn(), ~p"/")
     assert signed_out_html =~ "Saved"
-    assert signed_out_html =~ "Send me new music"
+    assert signed_out_html =~ "Discover new music"
     refute signed_out_html =~ "top-signout"
     refute signed_out_html =~ ~s(href="/users/log-in")
 

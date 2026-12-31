@@ -46,6 +46,36 @@ defmodule ListenList.Releases do
     Repo.all(query)
   end
 
+  @doc """
+  Finds public releases whose album or artist contains the term, ignoring case.
+  Results are ordered newest post first, with the ID as a tiebreaker.
+  """
+  def search_releases(term, limit, offset) when is_binary(term) do
+    case String.trim(term) do
+      "" ->
+        []
+
+      term ->
+        escaped =
+          term
+          |> String.replace("\\", "\\\\")
+          |> String.replace("%", "\\%")
+          |> String.replace("_", "\\_")
+
+        pattern = "%" <> escaped <> "%"
+
+        Repo.all(
+          from r in Release,
+            select: [:id, :thumbnail_url, :artist, :album, :post_created_at],
+            where: r.import_status in ^@public_import_statuses,
+            where: ilike(r.album, ^pattern) or ilike(r.artist, ^pattern),
+            order_by: [desc: r.post_created_at, desc: r.id],
+            limit: ^limit,
+            offset: ^offset
+        )
+    end
+  end
+
   def list_releases_for_period(start_date, end_date, limit, offset \\ 0) do
     query =
       from r in Release,

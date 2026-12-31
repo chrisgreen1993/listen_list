@@ -5,6 +5,52 @@ defmodule ListenList.ReleasesTest do
   alias ListenList.Utils.Time
   alias ListenList.Reddit.Embed
 
+  describe "search_releases/3" do
+    import ListenList.ReleasesFixtures
+
+    test "matches a case-insensitive substring in either field and returns each release once" do
+      artist = release_fixture(%{artist: "Amber Atlas", album: nil})
+      album = release_fixture(%{album: "The Amber Hour", artist: nil, import_status: :manual})
+      both = release_fixture(%{artist: "Amber Atlas", album: "The Amber Hour"})
+      release_fixture(%{url: "https://example.com/amber", post_url: "https://example.org/amber"})
+
+      assert Enum.map(Releases.search_releases("  mBeR  ", 20, 0), & &1.id) ==
+               [both.id, album.id, artist.id]
+    end
+
+    test "does not match across fields or return hidden releases" do
+      release_fixture(%{artist: "Amber Atlas", album: "Glass Harbor"})
+      release_fixture(%{artist: "Hidden Amber", import_status: :in_review})
+      release_fixture(%{album: "Hidden Amber", import_status: :rejected})
+
+      assert Releases.search_releases("amber harbor", 20, 0) == []
+      assert Releases.search_releases("hidden amber", 20, 0) == []
+      assert Releases.search_releases(" \t ", 20, 0) == []
+    end
+
+    test "treats percent, underscore, and backslash as literal characters" do
+      percent = release_fixture(%{album: "100% Real"})
+      underscore = release_fixture(%{album: "One_Two"})
+      backslash = release_fixture(%{artist: ~S(One\Two)})
+      release_fixture(%{album: "One Two"})
+
+      assert Enum.map(Releases.search_releases("%", 20, 0), & &1.id) == [percent.id]
+      assert Enum.map(Releases.search_releases("_", 20, 0), & &1.id) == [underscore.id]
+      assert Enum.map(Releases.search_releases("\\", 20, 0), & &1.id) == [backslash.id]
+    end
+
+    test "sorts newest posts first, breaks ties by descending id, and applies limit and offset" do
+      new = ~U[2026-01-01 00:00:00Z]
+      first = release_fixture(%{post_created_at: new})
+      older = release_fixture(%{post_created_at: ~U[2025-01-01 00:00:00Z]})
+      second = release_fixture(%{post_created_at: new})
+
+      assert Enum.map(Releases.search_releases("some", 2, 0), & &1.id) == [second.id, first.id]
+      assert Enum.map(Releases.search_releases("some", 2, 2), & &1.id) == [older.id]
+      assert Releases.search_releases("some", 2, 3) == []
+    end
+  end
+
   describe "releases" do
     alias ListenList.Releases.Release
 
