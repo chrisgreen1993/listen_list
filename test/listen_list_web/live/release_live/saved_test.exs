@@ -34,7 +34,7 @@ defmodule ListenListWeb.ReleaseLive.SavedTest do
     for i <- 1..count do
       release =
         release_fixture(%{
-          reddit_id: "saved-live-#{i}",
+          reddit_id: "saved-live-#{System.unique_integer([:positive])}-#{i}",
           album: "Saved Album #{i}",
           artist: "Saved Artist #{i}"
         })
@@ -89,35 +89,234 @@ defmodule ListenListWeb.ReleaseLive.SavedTest do
     assert :binary.match(html, "Middle Saved") < :binary.match(html, "Oldest Saved")
   end
 
-  test "paginates with load more", %{conn: conn, scope: scope} do
-    releases = make_saved_releases(scope, 25)
-    newest = Enum.at(releases, 24)
+  test "paginates with infinite scroll, keeps 60 cards, and supports both directions", %{
+    conn: conn,
+    scope: scope
+  } do
+    releases = make_saved_releases(scope, 70)
+    newest = List.last(releases)
     oldest = hd(releases)
-    twentieth = Enum.at(releases, 5)
-    beyond_first_page = Enum.at(releases, 4)
 
     {:ok, view, _html} = live(conn, ~p"/saved")
 
+    assert card_ids(view) == releases |> Enum.reverse() |> Enum.take(60) |> Enum.map(& &1.id)
+    assert has_element?(view, "#feed[data-next=next_page]")
+    refute has_element?(view, "#feed[data-prev]")
+    assert has_element?(view, "[data-role=bottom-sentinel]")
+    assert has_element?(view, "[data-role=loading]", "Loading…")
+
+    # Already at the newest end: scrolling up does nothing.
+    render_click(view, "prev_page")
+    refute_patched(view)
+    assert card_ids(view) == releases |> Enum.reverse() |> Enum.take(60) |> Enum.map(& &1.id)
+
+    render_click(view, "next_page")
+
+    # The older 10 cards load, and the 10 newest drop out of the window.
+    assert card_ids(view) == releases |> Enum.take(60) |> Enum.reverse() |> Enum.map(& &1.id)
+    assert has_element?(view, "#saved-#{oldest.id}")
+    refute has_element?(view, "#saved-#{newest.id}")
+    assert has_element?(view, "#feed[data-prev=prev_page]")
+    refute has_element?(view, "#feed[data-next]")
+
+    assert_patch(
+      view,
+      ~p"/saved?#{[before: saved_cursor(scope, Enum.at(releases, 59))]}"
+    )
+
+    # Nothing older is left.
+    render_click(view, "next_page")
+    refute_patched(view)
+
+    render_click(view, "prev_page")
+
+    assert card_ids(view) == releases |> Enum.drop(10) |> Enum.reverse() |> Enum.map(& &1.id)
     assert has_element?(view, "#saved-#{newest.id}")
-    assert has_element?(view, "#saved-#{twentieth.id}")
-    refute has_element?(view, "#saved-#{beyond_first_page.id}")
-    assert has_element?(view, ~s|button[phx-click="next_page"]|, "Load more saved releases")
-
-    render_click(view, "next_page")
-
-    assert has_element?(view, "#saved-#{beyond_first_page.id}")
-    assert has_element?(view, "#saved-#{oldest.id}")
-    refute has_element?(view, ~s|button[phx-click="next_page"]|)
-
-    render_click(view, "next_page")
-    assert has_element?(view, "#saved-#{oldest.id}")
+    refute has_element?(view, "#saved-#{Enum.at(releases, 9).id}")
+    assert_patch(view, ~p"/saved")
+    refute has_element?(view, "#feed[data-prev]")
   end
 
-  test "load more stays aligned after removing a loaded save", %{conn: conn, scope: scope} do
-    releases = make_saved_releases(scope, 25)
-    newest = Enum.at(releases, 24)
-    oldest = hd(releases)
-    just_beyond_first_page = Enum.at(releases, 4)
+  test "keeps a full, unique 60-card window across multiple pages", %{conn: conn, scope: scope} do
+    releases = make_saved_releases(scope, 100)
+
+    {:ok, view, _html} = live(conn, ~p"/saved")
+
+    assert card_ids(view) == releases |> Enum.reverse() |> Enum.take(60) |> Enum.map(& &1.id)
+
+    render_click(view, "next_page")
+    assert card_ids(view) == releases |> Enum.slice(20, 60) |> Enum.reverse() |> Enum.map(& &1.id)
+    assert has_element?(view, "#feed[data-next=next_page]")
+
+    assert_patch(
+      view,
+      ~p"/saved?#{[before: saved_cursor(scope, Enum.at(releases, 79))]}"
+    )
+
+    render_click(view, "next_page")
+
+    ids = card_ids(view)
+    assert ids == releases |> Enum.take(60) |> Enum.reverse() |> Enum.map(& &1.id)
+    assert length(ids) == 60
+    assert length(Enum.uniq(ids)) == 60
+    refute has_element?(view, "#feed[data-next]")
+    assert has_element?(view, "#feed[data-prev=prev_page]")
+
+    render_click(view, "prev_page")
+    assert length(card_ids(view)) == 60
+    assert has_element?(view, "#saved-#{Enum.at(releases, 79).id}")
+    refute has_element?(view, "#saved-#{hd(releases).id}")
+  end
+
+  test "handles exact and partial page boundaries without extra loads", %{
+    conn: conn,
+    scope: scope
+  } do
+    make_saved_releases(scope, 60)
+    {:ok, view, _html} = live(conn, ~p"/saved")
+    assert length(card_ids(view)) == 60
+    refute has_element?(view, "#feed[data-next]")
+
+    user = user_fixture()
+    boundary_scope = scope_for(user)
+    boundary_releases = make_saved_releases(boundary_scope, 61)
+
+    conn = log_in_user(build_conn(), user)
+    {:ok, view, _html} = live(conn, ~p"/saved")
+    assert has_element?(view, "#saved-#{Enum.at(boundary_releases, 60).id}")
+    refute has_element?(view, "#saved-#{hd(boundary_releases).id}")
+    assert has_element?(view, "#feed[data-next=next_page]")
+
+    render_click(view, "next_page")
+    assert has_element?(view, "#saved-#{hd(boundary_releases).id}")
+    assert length(card_ids(view)) == 60
+    refute has_element?(view, "#feed[data-next]")
+    refute has_element?(view, "#saved-#{List.last(boundary_releases).id}")
+  end
+
+  test "restores the window from the before cursor and pages newer", %{
+    conn: conn,
+    scope: scope
+  } do
+    releases = make_saved_releases(scope, 70)
+    cursor = saved_cursor(scope, Enum.at(releases, 50))
+    assert byte_size(cursor) == 16
+    assert cursor =~ ~r/^[A-Za-z0-9_-]{16}$/
+    refute cursor =~ "|"
+    refute cursor =~ "2026"
+
+    {:ok, view, _html} = live(conn, ~p"/saved?#{[before: cursor]}")
+
+    assert card_ids(view) == releases |> Enum.take(51) |> Enum.reverse() |> Enum.map(& &1.id)
+    assert has_element?(view, "#saved-#{Enum.at(releases, 50).id}")
+    refute has_element?(view, "#saved-#{Enum.at(releases, 51).id}")
+    assert has_element?(view, "#feed[data-prev=prev_page]")
+    refute has_element?(view, "#feed[data-next]")
+    assert has_element?(view, "[data-role=top-sentinel]")
+
+    render_click(view, "prev_page")
+
+    assert card_ids(view) == releases |> Enum.drop(10) |> Enum.reverse() |> Enum.map(& &1.id)
+    assert has_element?(view, "#saved-#{List.last(releases).id}")
+    refute has_element?(view, "#saved-#{Enum.at(releases, 9).id}")
+    assert_patch(view, ~p"/saved")
+    assert has_element?(view, "#feed[data-next=next_page]")
+    refute has_element?(view, "#feed[data-prev]")
+  end
+
+  test "resumes at a deleted cursor and ignores malformed cursors", %{
+    conn: conn,
+    scope: scope
+  } do
+    releases = make_saved_releases(scope, 20)
+    deleted = Enum.at(releases, 10)
+    deleted_cursor = saved_cursor(scope, deleted)
+
+    Repo.delete_all(from(saved in SavedRelease, where: saved.release_id == ^deleted.id))
+
+    {:ok, view, _html} = live(conn, ~p"/saved?#{[before: deleted_cursor]}")
+
+    assert has_element?(view, "#saved-#{Enum.at(releases, 9).id}")
+    assert has_element?(view, "#saved-#{hd(releases).id}")
+    refute has_element?(view, "#saved-#{deleted.id}")
+    refute has_element?(view, "#saved-#{List.last(releases).id}")
+
+    for invalid <- [
+          "nope",
+          "2026-01-01T00:00:00Z|0",
+          encode_cursor(~U[2026-01-01 00:00:00Z], 0),
+          Base.url_encode64(<<-62_135_596_800_000_000::signed-64, 1::unsigned-32>>,
+            padding: false
+          ),
+          Base.url_encode64(<<1, 2, 3>>, padding: false),
+          saved_cursor(scope, hd(releases)) <> "=",
+          String.duplicate("x", 100)
+        ] do
+      {:ok, view, _html} = live(conn, ~p"/saved?#{[before: invalid]}")
+      assert has_element?(view, "#saved-#{List.last(releases).id}")
+      assert has_element?(view, "#saved-#{hd(releases).id}")
+      assert length(card_ids(view)) == 19
+    end
+  end
+
+  test "accepts cursor IDs above PostgreSQL's signed integer range as a boundary", %{
+    conn: conn,
+    scope: scope
+  } do
+    releases = make_saved_releases(scope, 20)
+    wanted = Enum.at(releases, 5)
+    saved = Repo.get_by!(SavedRelease, user_id: scope.user.id, release_id: wanted.id)
+    cursor = encode_cursor(saved.inserted_at, 3_000_000_000)
+
+    {:ok, view, _html} = live(conn, ~p"/saved?#{[before: cursor]}")
+
+    assert length(card_ids(view)) == 6
+    assert has_element?(view, "#saved-#{wanted.id}")
+    assert has_element?(view, "#saved-#{hd(releases).id}")
+    refute has_element?(view, "#saved-#{Enum.at(releases, 6).id}")
+  end
+
+  test "breaks equal save timestamps by saved-row id across pages", %{
+    conn: conn,
+    scope: scope
+  } do
+    time = ~U[2026-01-01 00:00:00.000000Z]
+
+    releases =
+      for i <- 1..65 do
+        release_fixture(%{album: "Same Time #{i}"})
+        |> then(&save_release(scope, &1, time))
+      end
+
+    {:ok, view, _html} = live(conn, ~p"/saved")
+    assert card_ids(view) == releases |> Enum.reverse() |> Enum.take(60) |> Enum.map(& &1.id)
+
+    render_click(view, "next_page")
+
+    ids = card_ids(view)
+    assert ids == releases |> Enum.take(60) |> Enum.reverse() |> Enum.map(& &1.id)
+    assert length(Enum.uniq(ids)) == 60
+    assert has_element?(view, "#saved-#{hd(releases).id}")
+  end
+
+  test "never mixes saves from another account into the window", %{
+    conn: conn,
+    scope: scope
+  } do
+    other_user = user_fixture()
+    make_saved_releases(scope_for(other_user), 70)
+    releases = make_saved_releases(scope, 5)
+
+    {:ok, view, _html} = live(conn, ~p"/saved")
+
+    assert card_ids(view) == releases |> Enum.reverse() |> Enum.map(& &1.id)
+    refute has_element?(view, "#feed[data-next]")
+    refute has_element?(view, "#feed[data-prev]")
+  end
+
+  test "stays aligned after removing the newest save", %{conn: conn, scope: scope} do
+    releases = make_saved_releases(scope, 70)
+    newest = List.last(releases)
 
     {:ok, view, _html} = live(conn, ~p"/saved")
     assert has_element?(view, "#saved-#{newest.id}")
@@ -127,31 +326,83 @@ defmodule ListenListWeb.ReleaseLive.SavedTest do
 
     render_click(view, "next_page")
 
-    assert has_element?(view, "#saved-#{just_beyond_first_page.id}")
-    assert has_element?(view, "#saved-#{oldest.id}")
-    refute has_element?(view, ~s|button[phx-click="next_page"]|)
+    assert has_element?(view, "#saved-#{hd(releases).id}")
+    assert length(card_ids(view)) == 60
+    refute has_element?(view, "#feed[data-next]")
   end
 
-  test "load more stays aligned when saves change in another tab", %{
+  test "stays aligned when another tab deletes the page anchor", %{
     conn: conn,
     scope: scope
   } do
-    releases = make_saved_releases(scope, 25)
-    newest = Enum.at(releases, 24)
-    just_beyond_first_page = Enum.at(releases, 4)
-    oldest = hd(releases)
+    releases = make_saved_releases(scope, 70)
+    anchor = Enum.at(releases, 10)
 
     {:ok, view, _html} = live(conn, ~p"/saved")
-    assert has_element?(view, "#saved-#{newest.id}")
+    assert has_element?(view, "#saved-#{anchor.id}")
 
-    # Simulate another tab deleting a save from the already-loaded first page.
-    Repo.delete_all(from(saved in SavedRelease, where: saved.release_id == ^newest.id))
+    Repo.delete_all(from(saved in SavedRelease, where: saved.release_id == ^anchor.id))
 
     render_click(view, "next_page")
 
-    assert has_element?(view, "#saved-#{just_beyond_first_page.id}")
-    assert has_element?(view, "#saved-#{oldest.id}")
-    refute has_element?(view, ~s|button[phx-click="next_page"]|)
+    ids = card_ids(view)
+    assert length(ids) == 60
+    assert length(Enum.uniq(ids)) == 60
+    assert has_element?(view, "#saved-#{hd(releases).id}")
+    refute has_element?(view, "#feed[data-next]")
+  end
+
+  test "refills from the newest saves when unsaving empties a restored window", %{
+    conn: conn,
+    scope: scope
+  } do
+    releases = make_saved_releases(scope, 3)
+    oldest = hd(releases)
+    cursor = saved_cursor(scope, oldest)
+
+    {:ok, view, _html} = live(conn, ~p"/saved?#{[before: cursor]}")
+    assert card_ids(view) == [oldest.id]
+
+    view |> element("#save-card-#{oldest.id}") |> render_click()
+
+    assert card_ids(view) == releases |> Enum.drop(1) |> Enum.reverse() |> Enum.map(& &1.id)
+    refute has_element?(view, "#saved-empty")
+    assert_patch(view, ~p"/saved")
+  end
+
+  test "re-saving after scrolling makes the new save reachable above without jumping", %{
+    conn: conn,
+    scope: scope
+  } do
+    releases = make_saved_releases(scope, 80)
+    target = Enum.at(releases, 30)
+
+    {:ok, view, _html} = live(conn, ~p"/saved")
+    render_click(view, "next_page")
+    assert has_element?(view, "#saved-#{target.id}")
+
+    view |> element("#saved-#{target.id} a[phx-click=show_release_modal]") |> render_click()
+    modal_save = "#save-modal-#{target.id}"
+    assert has_element?(view, modal_save)
+
+    view |> element(modal_save) |> render_click()
+    refute has_element?(view, "#saved-#{target.id}")
+    assert has_element?(view, "#release-modal-title")
+    assert has_element?(view, ~s|#{modal_save}[aria-pressed="false"]|)
+
+    view |> element(modal_save) |> render_click()
+    assert has_element?(view, ~s|#{modal_save}[aria-pressed="true"]|)
+    assert has_element?(view, "#release-modal-title")
+    refute has_element?(view, "#saved-#{target.id}")
+
+    # The re-save is the newest save, above the cards already loaded.
+    render_click(view, "prev_page")
+    render_click(view, "prev_page")
+
+    assert card_ids(view) |> hd() == target.id
+    assert has_element?(view, "#saved-#{target.id}")
+    assert has_element?(view, "#release-modal-title")
+    refute has_element?(view, "#feed[data-prev]")
   end
 
   test "removes a saved release immediately through to the empty state", %{
@@ -239,4 +490,25 @@ defmodule ListenListWeb.ReleaseLive.SavedTest do
   end
 
   defp scope_for(user), do: Scope.for_user(user)
+
+  defp saved_cursor(scope, release) do
+    saved = Repo.get_by!(SavedRelease, user_id: scope.user.id, release_id: release.id)
+    encode_cursor(saved.inserted_at, saved.id)
+  end
+
+  defp encode_cursor(inserted_at, saved_id) do
+    microseconds = DateTime.to_unix(inserted_at, :microsecond)
+
+    Base.url_encode64(
+      <<microseconds::signed-64, saved_id::unsigned-32>>,
+      padding: false
+    )
+  end
+
+  defp card_ids(view) do
+    view
+    |> render()
+    |> then(&Regex.scan(~r/id="saved-(\d+)"/, &1))
+    |> Enum.map(fn [_, id] -> String.to_integer(id) end)
+  end
 end
