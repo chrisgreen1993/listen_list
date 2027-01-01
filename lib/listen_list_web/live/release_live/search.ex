@@ -5,10 +5,8 @@ defmodule ListenListWeb.ReleaseLive.Search do
   alias ListenList.SavedReleases
   alias ListenListWeb.ReleaseLive.SaveEvents
 
-  @per_page 20
+  @limit 20
   @max_term_length 200
-  # Cap pagination at 1,000 pages (20,000 results); larger page values fall back to page 1.
-  @max_page 1_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -17,15 +15,13 @@ defmodule ListenListWeb.ReleaseLive.Search do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    page = parse_page(params["page"])
-
-    socket = assign(socket, page: page, release: nil, account_modal: nil)
+    socket = assign(socket, release: nil, account_modal: nil)
 
     socket =
       case normalize_query(Map.get(params, "q", "")) do
-        {:ok, ""} -> assign_results(socket, "", :initial, [], [])
-        {:ok, query} -> load_results(socket, query, page)
-        :error -> assign_results(socket, "", :invalid, [], [])
+        {:ok, ""} -> assign_results(socket, "", :initial, [])
+        {:ok, query} -> load_results(socket, query)
+        :error -> assign_results(socket, "", :invalid, [])
       end
 
     {:noreply, socket}
@@ -59,23 +55,14 @@ defmodule ListenListWeb.ReleaseLive.Search do
     {:noreply, assign(socket, :account_modal, nil)}
   end
 
-  defp load_results(socket, query, page) do
-    {releases, extra} =
-      query
-      |> Releases.search_releases(@per_page + 1, (page - 1) * @per_page)
-      |> Enum.split(@per_page)
-
-    status =
-      case releases do
-        [] when page == 1 -> :no_matches
-        [] -> :out_of_range
-        _ -> :results
-      end
-
-    assign_results(socket, query, status, releases, extra)
+  defp load_results(socket, query) do
+    case Releases.search_releases(query, @limit, 0) do
+      [] -> assign_results(socket, query, :no_matches, [])
+      releases -> assign_results(socket, query, :results, releases)
+    end
   end
 
-  defp assign_results(socket, query, status, releases, extra) do
+  defp assign_results(socket, query, status, releases) do
     saved_ids =
       case releases do
         [] ->
@@ -92,7 +79,6 @@ defmodule ListenListWeb.ReleaseLive.Search do
       query: query,
       search_status: status,
       releases: releases,
-      has_next?: extra != [],
       saved_ids: saved_ids
     )
   end
@@ -107,17 +93,4 @@ defmodule ListenListWeb.ReleaseLive.Search do
   end
 
   defp normalize_query(_query), do: :error
-
-  defp parse_page(value) when is_binary(value) and byte_size(value) <= 19 do
-    case Integer.parse(value) do
-      {page, ""} when page >= 1 and page <= @max_page -> page
-      _ -> 1
-    end
-  end
-
-  defp parse_page(_value), do: 1
-
-  defp search_path("", _page), do: ~p"/search"
-  defp search_path(query, 1), do: ~p"/search?#{[q: query]}"
-  defp search_path(query, page), do: ~p"/search?#{[q: query, page: page]}"
 end

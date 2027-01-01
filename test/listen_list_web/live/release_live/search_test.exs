@@ -58,7 +58,7 @@ defmodule ListenListWeb.ReleaseLive.SearchTest do
     assert has_element?(view, ~s|#release-search-query[value=""]|)
   end
 
-  test "distinguishes no matches, invalid terms, and an out-of-range page", %{conn: conn} do
+  test "distinguishes no matches and invalid terms", %{conn: conn} do
     {:ok, view, _html} = live(conn, search_path("missing"))
     assert has_element?(view, "#search-no-matches", "missing")
     refute has_element?(view, "#search-out-of-range")
@@ -70,46 +70,43 @@ defmodule ListenListWeb.ReleaseLive.SearchTest do
     end
 
     render_patch(view, search_path("missing", 3))
-    assert has_element?(view, "#search-out-of-range")
-    assert has_element?(view, "#search-first-page")
-
-    view |> element("#search-first-page") |> render_click()
-    assert_patch(view, search_path("missing"))
     assert has_element?(view, "#search-no-matches")
+    refute has_element?(view, "nav[aria-label='Search results pages']")
   end
 
-  test "paginates twenty cards and preserves the query on the page links", %{conn: conn} do
-    [oldest | first_page] =
-      for n <- 1..21, do: release_fixture(%{album: "Harbor #{n}"})
+  test "shows the twenty newest matches and has no pagination controls", %{conn: conn} do
+    releases =
+      for n <- 1..25 do
+        release_fixture(%{
+          album: "Harbor #{n}",
+          post_created_at: DateTime.add(~U[2026-01-01 00:00:00.000000Z], n, :second)
+        })
+      end
+
+    newest_twenty = releases |> Enum.reverse() |> Enum.take(20)
+    oldest_five = Enum.take(releases, 5)
 
     {:ok, view, _html} = live(conn, search_path("harbor"))
 
-    for release <- first_page do
-      assert has_element?(view, "#search-release-#{release.id}")
-    end
+    for release <- newest_twenty, do: assert(has_element?(view, "#search-release-#{release.id}"))
+    for release <- oldest_five, do: refute(has_element?(view, "#search-release-#{release.id}"))
 
-    refute has_element?(view, "#search-release-#{oldest.id}")
-    refute has_element?(view, "#search-previous-page")
-
-    view |> element("#search-next-page") |> render_click()
-    assert_patch(view, search_path("harbor", 2))
-    assert has_element?(view, "#search-release-#{oldest.id}")
+    refute has_element?(view, "nav[aria-label='Search results pages']")
+    refute has_element?(view, "#feed[data-phx-hook='InfiniteScroll']")
     refute has_element?(view, "#search-next-page")
+    refute has_element?(view, "#search-previous-page")
+    refute has_element?(view, "#search-first-page")
 
-    view |> element("#search-previous-page") |> render_click()
-    assert_patch(view, search_path("harbor"))
-    refute has_element?(view, "#search-release-#{oldest.id}")
-  end
+    # A match outside the limited results cannot be opened by id.
+    excluded = hd(oldest_five)
+    render_click(view, "show_release_modal", %{"id" => to_string(excluded.id)})
+    refute has_element?(view, "#release-modal-title")
+    assert render(view) =~ "That release isn&#39;t available anymore."
 
-  test "defaults malformed page parameters to page one", %{conn: conn} do
-    release = release_fixture(%{album: "Harbor"})
-    {:ok, view, _html} = live(conn, search_path("harbor"))
-
-    for page <- ["x", "0", "-1", "2x", "1001", "9999999999999999999", %{number: "2"}] do
-      render_patch(view, search_path("harbor", page))
-      assert has_element?(view, "#search-release-#{release.id}")
-      refute has_element?(view, "#search-previous-page")
-    end
+    # A legacy page parameter is ignored rather than shifting the results.
+    render_patch(view, search_path("harbor", 2))
+    for release <- newest_twenty, do: assert(has_element?(view, "#search-release-#{release.id}"))
+    refute has_element?(view, "#search-release-#{hd(oldest_five).id}")
   end
 
   test "only opens public, visible results and closes stale details when the URL changes", %{

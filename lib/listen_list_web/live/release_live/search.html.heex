@@ -24,9 +24,6 @@
     <p :if={@search_status == :no_matches} id="search-no-matches">
       No releases match “{@query}”.
     </p>
-    <p :if={@search_status == :out_of_range} id="search-out-of-range">
-      No releases on this page.
-    </p>
   </div>
 
   <div
@@ -44,33 +41,6 @@
       lazy_load?
     />
   </div>
-
-  <nav
-    :if={
-      @search_status == :out_of_range or
-        (@search_status == :results and (@page > 1 or @has_next?))
-    }
-    aria-label="Search results pages"
-    class="flex flex-wrap items-center gap-4 pb-8 font-mono text-sm font-bold underline"
-  >
-    <.link
-      :if={@search_status == :out_of_range}
-      id="search-first-page"
-      patch={search_path(@query, 1)}
-    >
-      Back to first page
-    </.link>
-    <.link
-      :if={@search_status == :results and @page > 1}
-      id="search-previous-page"
-      patch={search_path(@query, @page - 1)}
-    >
-      Previous
-    </.link>
-    <.link :if={@has_next?} id="search-next-page" patch={search_path(@query, @page + 1)}>
-      Next
-    </.link>
-  </nav>
 </section>
 
 <.release_modal
