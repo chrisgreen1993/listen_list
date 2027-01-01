@@ -188,6 +188,75 @@ defmodule ListenList.SavedReleasesTest do
       assert Enum.map(SavedReleases.list_saved_releases(scope), & &1.id) == [second.id, first.id]
     end
 
+    test "reads nearest newer rows and inclusive starts with stable ordering", %{
+      scope: scope,
+      other_scope: other_scope
+    } do
+      releases =
+        for i <- 1..8 do
+          release = release_fixture(%{album: "Keyset #{i}"})
+          {:ok, :saved} = SavedReleases.save_release(scope, release.id)
+          set_saved_time(release, DateTime.add(~U[2026-01-01 00:00:00.000000Z], i, :second))
+          release
+        end
+
+      hidden = release_fixture(%{album: "Hidden newer"})
+      other = release_fixture(%{album: "Other newer"})
+      {:ok, :saved} = SavedReleases.save_release(scope, hidden.id)
+      {:ok, :saved} = SavedReleases.save_release(other_scope, other.id)
+      set_saved_time(hidden, ~U[2026-01-01 00:00:09.000000Z])
+      set_saved_time(other, ~U[2026-01-01 00:00:10.000000Z])
+
+      Repo.update_all(from(r in Releases.Release, where: r.id == ^hidden.id),
+        set: [import_status: :rejected]
+      )
+
+      cursor = List.last(SavedReleases.list_saved_release_entries(scope, limit: 4)).cursor
+
+      newer = SavedReleases.list_saved_release_entries(scope, limit: 2, newer_than: cursor)
+
+      assert Enum.map(newer, & &1.release.id) == [
+               Enum.at(releases, 6).id,
+               Enum.at(releases, 5).id
+             ]
+
+      all_newer =
+        SavedReleases.list_saved_release_entries(scope, limit: 10, newer_than: cursor)
+
+      assert Enum.map(all_newer, & &1.release.id) ==
+               releases |> Enum.slice(5, 3) |> Enum.reverse() |> Enum.map(& &1.id)
+
+      inclusive =
+        SavedReleases.list_saved_release_entries(scope, limit: 10, starting_at: cursor)
+
+      assert Enum.map(inclusive, & &1.release.id) ==
+               releases |> Enum.take(5) |> Enum.reverse() |> Enum.map(& &1.id)
+    end
+
+    test "fetches one saved entry with its cursor for the owning account only", %{
+      scope: scope,
+      other_scope: other_scope
+    } do
+      release = release_fixture()
+      hidden = release_fixture()
+      {:ok, :saved} = SavedReleases.save_release(scope, release.id)
+      {:ok, :saved} = SavedReleases.save_release(scope, hidden.id)
+
+      Repo.update_all(from(r in Releases.Release, where: r.id == ^hidden.id),
+        set: [import_status: :rejected]
+      )
+
+      entry = SavedReleases.saved_release_entry(scope, release.id)
+      assert entry.release.id == release.id
+      assert {inserted_at, saved_id} = entry.cursor
+      assert %DateTime{} = inserted_at
+      assert is_integer(saved_id)
+
+      assert SavedReleases.saved_release_entry(scope, hidden.id) == nil
+      assert SavedReleases.saved_release_entry(other_scope, release.id) == nil
+      assert SavedReleases.saved_release_entry(nil, release.id) == nil
+    end
+
     test "returns none for missing scope", %{scope: scope} do
       release = release_fixture()
       {:ok, :saved} = SavedReleases.save_release(scope, release.id)
